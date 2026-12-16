@@ -164,6 +164,86 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-1], {"type": "preview", "text": "Hello"})
         self.assertEqual(events[0], {"type": "activity", "text": "Using search_templates"})
 
+    async def test_claude_cli_uses_signed_in_session_and_returns_result(self):
+        events = []
+        def run(cmd, work, prompt, stop, progress):
+            self.assertEqual(cmd[:4], ["claude", "-p", "--output-format", "stream-json"])
+            self.assertIn("--include-partial-messages", cmd)
+            self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+            self.assertIn("--strict-mcp-config", cmd)
+            self.assertIn("--no-session-persistence", cmd)
+            self.assertEqual(cmd[cmd.index("--model") + 1], "sonnet")
+            self.assertEqual(prompt, "request")
+            for chunk in ('{"reply":"Hel', 'lo"}'):
+                progress(json.dumps({"type": "stream_event", "event": {
+                    "delta": {"type": "text_delta", "text": chunk}}}))
+            progress(json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "text", "text": '{"reply":"Hello"}'}]}}))
+            progress(json.dumps({"type": "result", "is_error": False,
+                                 "result": '{"reply":"Hello"}'}))
+            return subprocess.CompletedProcess(cmd, 0, b"")
+        with patch.object(self.package.shutil, "which", return_value="claude"), \
+                patch.object(self.package.comfy_tools, "native_run", side_effect=run):
+            result = await self.package.claude("request", "sonnet", progress=events.append)
+        self.assertEqual(result, '{"reply":"Hello"}')
+        self.assertEqual(events[-1], {"type": "preview", "text": "Hello"})
+
+    async def test_claude_is_dispatched_by_chat(self):
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package, "claude", return_value='{"reply":"Hello"}') as provider:
+            response = await self.client.post("/packwright/chat", headers={
+                "Origin": self.origin, "X-Packwright": "1"}, json={
+                    "provider": "Claude", "connection": {"model": "sonnet"}, "useMcp": False})
+        self.assertEqual((await response.json())["reply"], "Hello")
+        self.assertEqual(provider.call_args.args[1], "sonnet")
+        self.assertIn('"packwright_propose_canvas":', provider.call_args.args[0])
+
+    async def test_google_clis_use_headless_streams_and_deny_tools(self):
+        def run(cmd, work, prompt, stop, progress):
+            self.assertEqual(cmd[cmd.index("--model") + 1], "test-model")
+            self.assertEqual(cmd[cmd.index("--output-format") + 1], "stream-json")
+            if cmd[0] == "agy":
+                settings = json.loads(cmd[cmd.index("--settings") + 1])
+                self.assertIn("mcp(*)", settings["permissions"]["deny"])
+                self.assertIn("command(*)", settings["permissions"]["deny"])
+                self.assertEqual(json.loads(prompt)["message"]["content"], "request")
+                progress(json.dumps({"event": "step_update", "step_update": {
+                    "text_delta": '{"reply":"Hello"}'}}))
+                progress(json.dumps({"event": "result", "result": {
+                    "status": "SUCCESS", "response": '{"reply":"Hello"}'}}))
+            else:
+                policy = Path(cmd[cmd.index("--admin-policy") + 1])
+                self.assertIn('toolName = "*"', policy.read_text(encoding="utf8"))
+                self.assertEqual(prompt, "request")
+                progress(json.dumps({"type": "message", "role": "assistant",
+                                     "content": '{"reply":"Hello"}'}))
+                progress(json.dumps({"type": "result", "status": "success",
+                                     "response": '{"reply":"Hello"}'}))
+            return subprocess.CompletedProcess(cmd, 0, b"")
+        with patch.object(self.package.shutil, "which", side_effect=lambda name: name), \
+                patch.object(self.package.comfy_tools, "native_run", side_effect=run):
+            for provider in ("Antigravity", "Gemini"):
+                events = []
+                answer = await self.package.google_cli(provider, "request", "test-model",
+                                                       progress=events.append)
+                self.assertEqual(answer, '{"reply":"Hello"}')
+                self.assertEqual(events[-1], {"type": "preview", "text": "Hello"})
+
+    async def test_google_providers_dispatch_through_chat(self):
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package, "google_cli", return_value='{"reply":"Hello"}') as provider:
+            for name in ("Antigravity", "Gemini"):
+                response = await self.client.post("/packwright/chat", headers={
+                    "Origin": self.origin, "X-Packwright": "1"}, json={
+                        "provider": name, "connection": {"model": "test-model"}, "useMcp": False})
+                self.assertEqual((await response.json())["reply"], "Hello")
+                self.assertEqual(provider.call_args.args[:1], (name,))
+                self.assertEqual(provider.call_args.args[2], "test-model")
+
     async def test_wrong_origin_rejected(self):
         with self.assertRaises(WSServerHandshakeError) as error:
             await self.client.ws_connect("/packwright/companion", origin="https://example.org")

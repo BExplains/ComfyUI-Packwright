@@ -44,9 +44,17 @@ export function bindSettings($, post, icon, state) {
       model.placeholder = "OpenCode default";
       if (!models.options.length) post("models");
     }
+    if (name === "Claude") model.placeholder = "Claude Code default";
+    if (name === "Antigravity" || name === "Gemini") model.placeholder = name + " CLI default";
     $("hint").textContent =
       name === "OpenCode"
         ? "Uses your local OpenCode service and its provider credentials. Leave the model blank for its default. Requests use archived sessions and follow OpenCode permissions."
+        : name === "Claude"
+          ? "Uses your signed-in Claude Code CLI. Leave the model blank for its default. Built-in tools and configured MCP servers are disabled for Packwright requests."
+        : name === "Antigravity"
+          ? "Uses your signed-in Antigravity CLI (agy). Leave the model blank for its default. CLI tools are denied for Packwright requests."
+        : name === "Gemini"
+          ? "Uses your signed-in Gemini CLI. Leave the model blank for its default. CLI tools are denied for Packwright requests."
         : name === "Codex"
           ? "Uses your signed-in Codex CLI."
           : "Use the API base path including /v1. A model ID skips automatic discovery.";

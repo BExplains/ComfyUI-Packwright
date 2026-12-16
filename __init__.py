@@ -227,6 +227,143 @@ async def codex(prompt, stop=None, progress=None):
         return output.read_text(encoding="utf8")
 
 
+async def claude(prompt, model="", stop=None, progress=None):
+    binary = shutil.which("claude")
+    if not binary:
+        raise ValueError("Claude Code was not found on the ComfyUI process PATH. Install Claude Code and sign in first.")
+    cmd = [binary, "-p", "--output-format", "stream-json", "--verbose",
+           "--include-partial-messages",
+           "--tools", "", "--disallowedTools", "mcp__*",
+           "--strict-mcp-config", "--no-session-persistence", "--no-chrome"]
+    if model:
+        cmd.extend(["--model", model])
+    answer = None
+    errors = []
+    preview = ReplyPreview(progress) if progress else None
+    streamed = False
+
+    def event(line):
+        nonlocal answer, streamed
+        try:
+            item = json.loads(line)
+        except ValueError:
+            return
+        if item.get("type") == "stream_event" and preview:
+            delta = (item.get("event") or {}).get("delta") or {}
+            if delta.get("type") == "text_delta":
+                streamed = True
+                preview.add(delta.get("text") or "")
+        elif item.get("type") == "assistant" and preview and not streamed:
+            for block in (item.get("message") or {}).get("content") or []:
+                if block.get("type") == "text":
+                    preview.add(block.get("text") or "")
+        elif item.get("type") == "result":
+            if item.get("is_error"):
+                errors.append(str(item.get("result") or item.get("error") or "Claude Code failed."))
+            else:
+                answer = item.get("result")
+
+    with tempfile.TemporaryDirectory(prefix="packwright-") as work:
+        timed_out = threading.Event()
+        cancel = stop or threading.Event()
+        def expire():
+            timed_out.set()
+            cancel.set()
+        timer = threading.Timer(150, expire)
+        timer.start()
+        try:
+            response = await asyncio.to_thread(comfy_tools.native_run, cmd, work, prompt,
+                                               cancel, event)
+        finally:
+            timer.cancel()
+    if timed_out.is_set():
+        raise ValueError("Claude Code took too long to answer.")
+    if stop is not None and stop.is_set():
+        return ""
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    if response.returncode or not isinstance(answer, str) or not answer.strip():
+        raise RuntimeError(f"Claude Code exit={response.returncode}, reply={bool(answer)}")
+    return answer
+
+
+async def google_cli(provider, prompt, model="", stop=None, progress=None):
+    command = "agy" if provider == "Antigravity" else "gemini"
+    binary = shutil.which(command)
+    if not binary:
+        raise ValueError(f"{provider} CLI was not found on the ComfyUI process PATH. Install it and sign in first.")
+    answer = None
+    errors = []
+    preview = ReplyPreview(progress) if progress else None
+
+    def event(line):
+        nonlocal answer
+        try:
+            item = json.loads(line)
+        except ValueError:
+            return
+        if provider == "Antigravity":
+            kind = item.get("event")
+            if kind == "step_update" and preview:
+                preview.add((item.get("step_update") or {}).get("text_delta") or "")
+            elif kind == "result":
+                result = item.get("result") or {}
+                if result.get("status") != "SUCCESS":
+                    errors.append(str(result.get("error") or result.get("status") or "Antigravity failed."))
+                else:
+                    answer = result.get("response")
+        else:
+            kind = item.get("type")
+            if kind == "message" and item.get("role") == "assistant" and preview:
+                preview.add(item.get("content") or "")
+            elif kind == "error":
+                errors.append(str(item.get("message") or item.get("error") or "Gemini failed."))
+            elif kind == "result":
+                if item.get("status") == "error":
+                    errors.append(str(item.get("error") or "Gemini failed."))
+                else:
+                    answer = item.get("response")
+
+    with tempfile.TemporaryDirectory(prefix="packwright-") as work:
+        if provider == "Antigravity":
+            denied = [f"{action}(*)" for action in (
+                "read_file", "write_file", "read_url", "execute_url", "command", "unsandboxed", "mcp")]
+            cmd = [binary, "--input-format", "stream-json", "--output-format", "stream-json",
+                   "--disable-slash-commands", "--settings",
+                   json.dumps({"permissions": {"deny": denied}})]
+            payload = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+        else:
+            policy = Path(work) / "deny-tools.toml"
+            policy.write_text('[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n', encoding="utf8")
+            cmd = [binary, "-p", "", "--output-format", "stream-json",
+                   "--approval-mode", "default", "--policy", str(policy),
+                   "--admin-policy", str(policy)]
+            payload = prompt
+        if model:
+            cmd.extend(["--model", model])
+        timed_out = threading.Event()
+        cancel = stop or threading.Event()
+        def expire():
+            timed_out.set()
+            cancel.set()
+        timer = threading.Timer(150, expire)
+        timer.start()
+        try:
+            response = await asyncio.to_thread(comfy_tools.native_run, cmd, work, payload,
+                                               cancel, event)
+        finally:
+            timer.cancel()
+    if timed_out.is_set():
+        raise ValueError(f"{provider} took too long to answer.")
+    if stop is not None and stop.is_set():
+        return ""
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    if response.returncode or not isinstance(answer, str) or not answer.strip():
+        raise RuntimeError(f"{provider} exit={response.returncode}, reply={bool(answer)}")
+    return answer
+
+
 def opencode_run(prompt, model, progress=None):
     binary = shutil.which("opencode")
     if os.name == "nt" and not shutil.which("opencode.exe"):
@@ -550,7 +687,7 @@ async def chat(request):
             provider = data.pop("provider")
             options = data.pop("connection", {})
             testing = data.pop("test", False)
-            if provider not in ("Codex", "OpenCode", "OpenAI compatible", *LOCAL):
+            if provider not in ("Codex", "Claude", "Antigravity", "Gemini", "OpenCode", "OpenAI compatible", *LOCAL):
                 raise ValueError("Unknown provider.")
             system = PROTOCOL
             use_mcp = data.pop("useMcp", False) is True and not testing
@@ -585,7 +722,7 @@ async def chat(request):
                 if use_mcp:
                     owner = (origin, user, session)
                     stopped = active_mcp[owner] = asyncio.Event()
-                    if not full or provider in ("Codex", "OpenCode"):
+                    if not full or provider in ("Codex", "Claude", "Antigravity", "Gemini", "OpenCode"):
                         system += mcp_actions.full_guide(catalog)
                     else:
                         system += mcp_actions.NATIVE_GUIDE
@@ -611,6 +748,12 @@ async def chat(request):
                     progress({"type": "activity", "text": "Waiting for " + provider})
                 if provider == "Codex":
                     raw = await codex(system + "\n" + query, stopped if full else None, progress=progress)
+                elif provider == "Claude":
+                    raw = await claude(system + "\n" + query, options.get("model", ""),
+                                       stopped if full else None, progress)
+                elif provider in ("Antigravity", "Gemini"):
+                    raw = await google_cli(provider, system + "\n" + query, options.get("model", ""),
+                                           stopped if full else None, progress)
                 elif provider == "OpenCode":
                     raw = await asyncio.to_thread(opencode_run, system + "\n" + query,
                                                   options.get("model", ""), progress)

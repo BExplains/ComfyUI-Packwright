@@ -27,7 +27,7 @@
 
 Chat with [Packwright](https://github.com/BExplains/packwright) alongside your live ComfyUI workflow, in the sidebar or a separate browser window. Ask your chosen model questions about RefPacks and the current workflow, or ask it to edit that workflow. When Comfy MCP is installed, the model can use the tools advertised by its server.
 
-Packwright is a local preview with projects, saved conversations, personal and project notes, and Codex, OpenCode and Chat Completions provider connections. It adds no execution node. RefPacks and H3 guidance are included, and ordinary ComfyUI tasks can use the same interface. Model reliability, installed nodes and available tools determine what a particular request can accomplish.
+Packwright is a local preview with projects, saved conversations, personal and project notes, and Codex, Claude Code, Antigravity CLI, Gemini CLI, OpenCode and Chat Completions provider connections. It adds no execution node. RefPacks and H3 guidance are included, and ordinary ComfyUI tasks can use the same interface. Model reliability, installed nodes and available tools determine what a particular request can accomplish.
 
 ## Installation and requirements
 
@@ -115,7 +115,7 @@ A successful version check confirms installation. Testing the connection verifie
 
 In Review mode choose **Approve once** or **Discard**. Approval expires after five minutes. Auto Apply cannot approve a card. Approval runs the snapshot captured for that call. Disk operations use the workspace resolved by comfy-cli. Verify its workspace before installation or download.
 
-In Full mode Packwright connects to MCP and exposes the discovered tools to each provider. Codex and OpenCode use the JSON bridge. Chat Completions providers receive the tools as functions. Packwright forwards tool results and leaves the MCP server’s startup instructions out of the provider prompt. The bridge is also available when an endpoint explicitly rejects tool support. Each additional provider turn can add cost. Restarting the host can disconnect Packwright before it receives the result.
+In Full mode Packwright connects to MCP and exposes the discovered tools to each provider. Codex, Claude, Antigravity, Gemini and OpenCode use the JSON bridge. Chat Completions providers receive the tools as functions. Packwright forwards tool results and leaves the MCP server’s startup instructions out of the provider prompt. The bridge is also available when an endpoint explicitly rejects tool support. Each additional provider turn can add cost. Restarting the host can disconnect Packwright before it receives the result.
 
 With MCP enabled the local Packwright backend receives the canvas JSON separately from the provider request. Workflow tools use a temporary file. The provider receives the usual graph summary and requested tool results, which can include widget values, workflow notes, filenames, job details, errors, output URLs and system information. Keep secrets out of workflows. Disable MCP in Settings to stop these requests.
 
@@ -165,6 +165,9 @@ Use the gear to configure a connection, test it with a short synthetic prompt, t
 ## Providers and data
 
 - **Codex** uses the signed-in Codex CLI on the ComfyUI process PATH. Check `codex login status`. Each message uses an ephemeral invocation with shell and multi-agent tools disabled. The read-only shell sandbox does not restrict the separate Comfy MCP server.
+- **Claude** uses the signed-in Claude Code CLI on the ComfyUI process PATH. Select its configured default model or enter a model name. Each message uses a separate non-interactive invocation without session persistence, built-in tools or configured MCP servers. Packwright controls Comfy MCP access separately.
+- **Antigravity** uses the signed-in Antigravity CLI (`agy`) on the ComfyUI process PATH. Leave the model blank for its default or enter a model slug. Each request is headless and denies CLI tool actions; Packwright controls Comfy MCP separately.
+- **Gemini** uses the signed-in Gemini CLI on the ComfyUI process PATH. Leave the model blank for its default or enter a model ID. Each request is headless with a temporary policy denying CLI tool calls; Packwright controls Comfy MCP separately.
 - **OpenCode** uses the installed CLI or the Windows Desktop CLI to connect to its own background service. Choose a model from the list or leave it blank to use the configured default. Manage credentials in OpenCode. Each invocation creates an archived session with the service's permissions and retention settings. Packwright does not import OpenCode history.
 - **LM Studio**, **llama.cpp** and **OpenAI compatible** use Chat Completions. Enter an HTTPS API base or a loopback HTTP base including the API path. The defaults use ports 1234 and 8080 for local servers. Set an explicit model ID or leave it blank to try the first model from /models. Use a model capable of following JSON instructions.
 - Direct API keys stay in the ComfyUI tab's memory. Reloading ComfyUI or changing the endpoint clears that key. Only URLs and model IDs persist. Do not embed secrets in those fields.
