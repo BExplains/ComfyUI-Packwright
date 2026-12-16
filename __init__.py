@@ -65,6 +65,20 @@ class ReplyPreview:
         if preview != self.last:
             self.last = preview
             self.report({"type": "preview", "text": preview})
+
+
+def parse_provider_reply(raw):
+    """Accept a complete JSON reply, including one omitted final object brace."""
+    value = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as exc:
+        if exc.pos == len(value) and value.endswith("}"):
+            try:
+                return json.loads(value + "}")
+            except json.JSONDecodeError:
+                pass
+        return {"reply": raw}
 LOCAL = {"LM Studio": "http://127.0.0.1:1234", "llama.cpp": "http://127.0.0.1:8080"}
 
 
@@ -801,10 +815,7 @@ async def chat(request):
                     if not raw or not raw.strip():
                         raise ValueError("Provider returned no text.")
                     return web.json_response({"reply": "Connected to " + provider})
-                try:
-                    result = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```"))
-                except json.JSONDecodeError:
-                    result = {"reply": raw}
+                result = parse_provider_reply(raw)
                 if not isinstance(result, dict):
                     result = {"reply": raw}
                 if not result.keys() & {"reply", "mcp", "nodes", "links", "updates", "lookup"}:

@@ -93,6 +93,24 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-1]["data"], {"reply": "Preview", **plan})
         remote.assert_not_called()
 
+    async def test_canvas_proposal_with_missing_final_brace_is_applied_as_proposal(self):
+        plan = {"nodes": [{"id": "p", "type": "PreviewImage"}], "links": [], "updates": []}
+        answer = {"reply": "Ready", "mcp": {"tool": "packwright_propose_canvas",
+                                          "arguments": plan}}
+        malformed = json.dumps(answer)[:-1]
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package, "codex", return_value=malformed):
+            response = await self.client.post("/packwright/chat", headers={
+                "Origin": self.origin, "X-Packwright": "1"}, json={
+                    "provider": "Codex", "graph": [], "useMcp": False})
+        self.assertEqual(await response.json(), {"reply": "Ready", **plan})
+
+    async def test_incomplete_canvas_proposal_stays_text(self):
+        malformed = '{"reply":"Ready","mcp":{"tool":"packwright_propose_canvas","arguments":{"nodes":['
+        self.assertEqual(self.package.parse_provider_reply(malformed), {"reply": malformed})
+
     async def test_only_tool_calls_write_knowledge(self):
         headers = {"Origin": self.origin, "X-Packwright": "1"}
         with tempfile.TemporaryDirectory() as folder:
