@@ -3,12 +3,13 @@ import { readChatStream } from "./stream.mjs";
 import { prepareUpdates } from "./updates.mjs?v=4";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { context, applyPlan } from "./graph.mjs?v=5";
+import { context, applyPlan, runCanvas } from "./graph.mjs?v=6";
 
 
 
 const defs = new Map(),
   key = "bexplains.packwright.v1";
+const displayName = "Packwright: Preview Edition";
 const page = new URL("./chat.html", import.meta.url).href;
 let mcp = { installed: false, enabled: false, mode: "full", dismissed: false };
 let autoApply = false, connections = {}, projects, chats, current;
@@ -30,7 +31,7 @@ async function profileRequest(route, body) {
     headers: { "Content-Type": "application/json", "X-Packwright": "1" },
     body: JSON.stringify({ ...body, profile }),
   });
-  if (response.status === 404) throw Error("Restart ComfyUI to load Packwright profile storage.");
+  if (response.status === 404) throw Error("Restart ComfyUI to load " + displayName + " profile storage.");
   if (!response.ok) throw Error((await response.text()).slice(0, 250));
   return response.json();
 }
@@ -262,6 +263,18 @@ async function ask(text, keepDraft = false) {
       }
       lastConnectionError = undefined;
       if (answer.stopped) break;
+      if (answer.canvasRun === true) {
+        try {
+          const queued = await runCanvas(app, api);
+          append("assistant", queued
+            ? "Queued the current canvas workflow. Progress and node previews will appear here."
+            : "The canvas did not confirm a queued job. Check ComfyUI's queue and validation errors.");
+        } catch (ex) {
+          append("assistant", "Could not queue the current canvas workflow: " + ex.message);
+          lastConnectionError = { operation: "run canvas", error: ex.message };
+        }
+        break;
+      }
       if (answer.approval && mcp.enabled) {
         proposal = { approval: answer.approval };
         append("assistant", answer.reply);
@@ -557,7 +570,7 @@ async function handleAction(data, send, reply) {
       if (undoProposal) undoProposal.applied = undoApplied;
       undo = null;
       undoProposal = null;
-      append("assistant", "Undid the last Packwright edit.");
+      append("assistant", "Undid the last " + displayName + " edit.");
     }
   } catch (ex) {
     error = ex.message;
@@ -599,22 +612,22 @@ app.registerExtension({
   setup() {
     app.extensionManager.registerSidebarTab({
       id: "packwright",
-      title: "Packwright",
-      tooltip: "Packwright by BExplains",
+      title: displayName,
+      tooltip: displayName + " by BExplains",
       icon: "pi pi-comments",
       type: "custom",
       async render(el) {
-        el.textContent = "Loading Packwright projects…";
+        el.textContent = "Loading " + displayName + " projects…";
         try {
           initialized ??= initialize();
           await initialized;
         } catch (ex) {
           initialized = null;
-          el.textContent = "Packwright could not open this profile. " + ex.message;
+          el.textContent = displayName + " could not open this profile. " + ex.message;
           return;
         }
         frame = document.createElement("iframe");
-        frame.title = "Packwright by BExplains";
+        frame.title = displayName + " by BExplains";
         frame.style.cssText =
           "display:block;width:100%;height:100%;border:0;flex:1;min-height:0";
         frame.src = page;

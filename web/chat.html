@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Packwright by BExplains</title>
-    <link rel="stylesheet" href="./chat.css?v=4" />
+    <title>Packwright: Preview Edition by BExplains</title>
+    <link rel="stylesheet" href="./chat.css?v=5" />
   </head>
   <body>
     <header>
@@ -13,11 +13,11 @@
         title="Chat history"
         aria-label="Chat history"
       ></button>
-      <strong>Packwright<small id="projectName"></small></strong>
+      <strong>Packwright: Preview Edition<small id="projectName"></small></strong>
       <button
         id="undo"
-        title="Undo last Packwright edit"
-        aria-label="Undo last Packwright edit"
+        title="Undo last Packwright: Preview Edition edit"
+        aria-label="Undo last Packwright: Preview Edition edit"
         disabled
       ></button>
       <button id="new" title="New chat" aria-label="New chat"></button>
@@ -51,7 +51,7 @@
           />
           <path d="m31 35 4 4 9-11" stroke-linecap="round" />
         </svg>
-        <h1>Packwright</h1>
+        <h1>Packwright: Preview Edition</h1>
         <div class="by">by BExplains</div>
         <h2>What would you like to build?</h2>
         <div id="ideas"></div>
@@ -61,7 +61,7 @@
       <section id="plan" hidden></section>
       <section id="mcpOffer" hidden>
         <strong>Recommended · Comfy MCP</strong>
-        <p>Use ComfyUI MCP with full access through Packwright, as you would through another agent. This can share local data, run jobs, change files, install software, restart ComfyUI or spend credits. Choose Review in Settings for more control.</p>
+        <p>Use ComfyUI MCP with full access through Packwright: Preview Edition, as you would through another agent. This can share local data, run jobs, change files, install software, restart ComfyUI or spend credits. Choose Review in Settings for more control.</p>
         <p>Optional. Installs Comfy-Org’s server from GitHub and comfy-cli in a separate Python environment.</p>
         <div class="row">
           <button id="mcpAccept">Install and enable</button>
@@ -77,8 +77,8 @@
           id="draft"
           rows="2"
           maxlength="6000"
-          placeholder="Ask Packwright…"
-          aria-label="Message Packwright"
+          placeholder="Ask Packwright: Preview Edition…"
+          aria-label="Message Packwright: Preview Edition"
         ></textarea>
         <div class="row">
           <button
@@ -134,7 +134,7 @@
           <button id="mcpDisable" hidden>Disable Comfy MCP</button>
         </div>
         <p id="mcpStatus" role="status"></p>
-        <h2>Packwright agent</h2>
+        <h2>Packwright: Preview Edition agent</h2>
         <label>Agent folder on the ComfyUI machine<input id="agentFolder" type="text" placeholder="Folder containing SKILL.md"></label>
         <button type="button" id="setAgent">Use this folder</button>
         <p id="agentFeedback" role="status"></p>
@@ -199,6 +199,6 @@
         <button id="confirm">Save</button><button id="remove">Delete</button>
       </div>
     </dialog>
-    <script type="module" src="./chat.mjs?v=5"></script>
+    <script type="module" src="./chat.mjs?v=6"></script>
   </body>
 </html>

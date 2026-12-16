@@ -267,28 +267,84 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
             invoke.assert_called_with(self.origin, "new_tool", {"number": 4}, full=True)
             self.assertFalse(self.package.active_mcp)
 
-    async def test_codex_submits_requested_run_through_catalog(self):
+    async def test_codex_routes_canvas_run_to_browser(self):
         headers = {"Origin": self.origin, "X-Packwright": "1"}
         body = {"provider": "Codex", "session": "test", "useMcp": True, "mcpMode": "full",
                 "localWorkflow": {"nodes": [{"id": 1}]}, "messages": [{"role": "user", "text": "Run it"}]}
         catalog = {"run_workflow": {"inputSchema": {"type": "object"}}}
-        answers = [json.dumps({"reply": "", "mcp": {"tool": "run_workflow",
-                   "arguments": {"workflow_path": "@canvas", "wait": False}}}), '{"reply":"Submitted"}']
-        def submit(origin, name, params, full):
-            self.assertEqual(name, "run_workflow")
-            self.assertEqual(json.loads(Path(params["workflow_path"]).read_text()), body["localWorkflow"])
-            return "job-123"
+        answers = [json.dumps({"reply": "Starting", "mcp": {"tool": "run_workflow",
+                   "arguments": {"workflow_path": "@canvas", "wait": False}}})]
         with patch.object(self.package, "profile", return_value=("default", None)), \
                 patch.object(self.package, "instructions", return_value="test"), \
                 patch.object(self.package.local_knowledge, "preferences", return_value={}), \
                 patch.object(self.package.comfy_tools, "binaries", return_value=("server", "cli")), \
                 patch.object(self.package.comfy_tools, "discover", return_value=catalog), \
                 patch.object(self.package, "codex", side_effect=answers) as provider, \
-                patch.object(self.package.comfy_tools, "invoke", side_effect=submit) as invoke:
+                patch.object(self.package.comfy_tools, "invoke") as invoke:
             response = await self.client.post("/packwright/chat", headers=headers, json=body)
+            self.assertEqual(await response.json(), {"canvasRun": True, "reply": "Starting"})
+            invoke.assert_not_called()
+            self.assertIn("packwright_run_canvas", provider.call_args.args[0])
+
+    async def test_canvas_run_available_without_mcp(self):
+        answer = {"mcp": {"tool": "packwright_run_canvas", "arguments": {}}}
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package, "codex", return_value=json.dumps(answer)), \
+                patch.object(self.package.comfy_tools, "invoke") as invoke:
+            response = await self.client.post("/packwright/chat", headers={
+                "Origin": self.origin, "X-Packwright": "1"}, json={"provider": "Codex", "useMcp": False})
+            self.assertEqual(await response.json(), {"canvasRun": True, "reply": ""})
+            invoke.assert_not_called()
+
+    async def test_review_mode_routes_canvas_run_without_mcp_approval(self):
+        answer = {"mcp": {"tool": "run_workflow", "arguments": {"workflow_path": "@canvas"}}}
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package.comfy_tools, "discover", return_value={"run_workflow": {}}), \
+                patch.object(self.package, "codex", return_value=json.dumps(answer)), \
+                patch.object(self.package.comfy_tools, "invoke") as invoke:
+            response = await self.client.post("/packwright/chat", headers={
+                "Origin": self.origin, "X-Packwright": "1"}, json={
+                "provider": "Codex", "useMcp": True, "mcpMode": "review", "session": "test"})
+            self.assertEqual(await response.json(), {"canvasRun": True, "reply": ""})
+            invoke.assert_not_called()
+
+    async def test_native_tool_call_routes_canvas_run_to_browser(self):
+        call = [{"id": "call-1", "function": {"name": "packwright_run_canvas",
+                 "arguments": "{}"}}]
+        async def provider(*args, **kwargs):
+            args[5].append({"role": "assistant", "content": ""})
+            return call
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package.comfy_tools, "discover", return_value={}), \
+                patch.object(self.package, "compatible", side_effect=provider), \
+                patch.object(self.package.comfy_tools, "invoke") as invoke:
+            response = await self.client.post("/packwright/chat", headers={
+                "Origin": self.origin, "X-Packwright": "1"}, json={
+                "provider": "OpenAI compatible", "useMcp": True, "mcpMode": "full", "session": "test"})
+            self.assertEqual(response.status, 200, await response.text())
+            self.assertEqual(await response.json(), {"canvasRun": True, "reply": ""})
+            invoke.assert_not_called()
+
+    async def test_separate_workflow_file_still_uses_mcp(self):
+        answer = {"mcp": {"tool": "run_workflow", "arguments": {"workflow_path": "other.json"}}}
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package.comfy_tools, "discover", return_value={"run_workflow": {}}), \
+                patch.object(self.package, "codex", side_effect=[json.dumps(answer), '{"reply":"Submitted"}']), \
+                patch.object(self.package.comfy_tools, "invoke", return_value="job-123") as invoke:
+            response = await self.client.post("/packwright/chat", headers={
+                "Origin": self.origin, "X-Packwright": "1"}, json={
+                "provider": "Codex", "useMcp": True, "mcpMode": "full", "session": "test"})
             self.assertEqual(await response.json(), {"reply": "Submitted"})
-            invoke.assert_called_once()
-            self.assertIn("job-123", provider.call_args.args[0])
+            invoke.assert_called_once_with(self.origin, "run_workflow",
+                                           {"workflow_path": "other.json"}, full=True)
 
     def test_full_mode_uses_discovered_schema_and_passes_calls_through(self):
         actions = self.package.mcp_actions

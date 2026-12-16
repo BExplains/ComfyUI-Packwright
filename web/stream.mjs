@@ -8,7 +8,7 @@ export async function readChatStream(response, onEvent) {
   const receive = (line) => {
     if (!line.trim()) return;
     const event = JSON.parse(line);
-    if (event.type === "error") throw Error(event.text || "Packwright request failed.");
+    if (event.type === "error") throw Error(event.text || "Packwright: Preview Edition request failed.");
     if (event.type === "result") result = event.data;
     else onEvent(event);
   };
@@ -31,6 +31,6 @@ export async function readChatStream(response, onEvent) {
   } finally {
     reader.releaseLock();
   }
-  if (!result) throw Error("Packwright stream ended without a reply.");
+  if (!result) throw Error("Packwright: Preview Edition stream ended without a reply.");
   return result;
 }

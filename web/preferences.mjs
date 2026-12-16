@@ -119,7 +119,7 @@ function bindKnowledge($, icon, state, post) {
       const { port1, port2 } = new MessageChannel();
       const timer = setTimeout(() => {
         port1.close();
-        reject(Error("No response from ComfyUI. Reopen Packwright."));
+        reject(Error("No response from ComfyUI. Reopen Packwright: Preview Edition."));
       }, 15000);
       port1.onmessage = ({ data }) => {
         clearTimeout(timer);

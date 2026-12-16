@@ -69,7 +69,7 @@ LOCAL = {"LM Studio": "http://127.0.0.1:1234", "llama.cpp": "http://127.0.0.1:80
 
 
 AGENT_CONFIG = ROOT / "agent-folder.txt"
-AGENT_SETUP = "Install the Packwright agent and select its folder in Settings → Packwright agent."
+AGENT_SETUP = "Install the Packwright: Preview Edition agent and select its folder in Settings → Packwright: Preview Edition agent."
 
 
 def agent_folder():
@@ -106,6 +106,11 @@ def instructions():
 
 
 CANVAS_TOOL = "packwright_propose_canvas"
+CANVAS_RUN_TOOL = "packwright_run_canvas"
+CANVAS_RUN_SPEC = {
+    "description": "Queue the current live canvas workflow through its ComfyUI tab, so progress and node previews appear there. Use for requests to run the current canvas; do not use run_workflow with @canvas.",
+    "inputSchema": {"type": "object", "properties": {}},
+}
 CANVAS_SPEC = {
     "description": "Create an Apply to canvas proposal on the active graph, including an empty graph. Adds nodes, connects sockets and updates widgets.",
     "inputSchema": {"type": "object", "properties": {
@@ -125,6 +130,9 @@ CANVAS_SPEC = {
 
 PROTOCOL = """
 The sidebar displays plain text or a JSON object with a reply string.
+To run the current canvas, call packwright_run_canvas. This queues the live graph
+through the browser tab, including its preview nodes. Do not call run_workflow
+with workflow_path "@canvas" for a current-canvas run.
 The local canvas tool is available independently of Comfy MCP. Its JSON call returns
 the proposal directly to the sidebar. Example:
 {"reply":"Add a preview.","mcp":{"tool":"packwright_propose_canvas","arguments":{"nodes":[{"id":"p","type":"PreviewImage"}]}}}
@@ -141,6 +149,13 @@ def canvas_proposal(args, message):
     return {"reply": args.get("reply") or message or "",
             "nodes": args.get("nodes") or [], "links": args.get("links") or [],
             "updates": args.get("updates") or []}
+
+
+def canvas_run_request(lookup):
+    return (lookup.get("tool") == CANVAS_RUN_TOOL or
+            lookup.get("tool") == "run_workflow" and
+            isinstance(lookup.get("arguments"), dict) and
+            lookup["arguments"].get("workflow_path") == "@canvas")
 
 
 def codex_command():
@@ -226,7 +241,7 @@ def opencode_run(prompt, model, progress=None):
         if output.returncode:
             raise ValueError("Cannot list OpenCode models. Check your OpenCode service.")
         return [line.strip() for line in output.stdout.decode().splitlines() if "/" in line and " " not in line][:1000]
-    cmd = [binary, "run", "--archived", "--format", "json", "--title", "Packwright"]
+    cmd = [binary, "run", "--archived", "--format", "json", "--title", "Packwright: Preview Edition"]
     if model:
         cmd.extend(["--model", model])
     parts = []
@@ -365,7 +380,7 @@ def check_origin(request):
     if (not request.remote or not ipaddress.ip_address(request.remote).is_loopback
             or request.host.split(":")[0].lower() not in {"localhost", "127.0.0.1"}
             or request.headers.get("Origin") != f"{request.scheme}://{request.host}"):
-        raise web.HTTPForbidden(text="Use Packwright directly on localhost.")
+        raise web.HTTPForbidden(text="Use Packwright: Preview Edition directly on localhost.")
 
 
 # A Desktop browser has no window.opener. Pair exactly two sockets per launch.
@@ -418,7 +433,7 @@ async def companion(request):
 def check_request(request, limit=220000):
     check_origin(request)
     if (request.headers.get("X-Packwright") != "1" or request.content_type != "application/json"):
-        raise web.HTTPForbidden(text="Use Packwright directly on localhost.")
+        raise web.HTTPForbidden(text="Use Packwright: Preview Edition directly on localhost.")
     if not request.content_length or request.content_length > limit:
         raise web.HTTPBadRequest(text="Context too large. Select fewer nodes or shorten the message.")
 
@@ -428,7 +443,7 @@ def profile(request, data):
     try:
         user = manager.get_request_user_id(request)
         if data.get("profile", user) != user:
-            raise web.HTTPConflict(text="ComfyUI profile changed. Reload Packwright.")
+            raise web.HTTPConflict(text="ComfyUI profile changed. Reload Packwright: Preview Edition.")
         return user, local_knowledge.profile_root(manager, request)
     except KeyError:
         raise web.HTTPForbidden(text="Select a ComfyUI profile first.")
@@ -447,7 +462,7 @@ async def projects(request):
     except FileExistsError as exc:
         return web.Response(status=409, text=str(exc))
     except (OSError, ValueError, KeyError, TypeError):
-        return web.Response(status=400, text="Cannot read or save Packwright projects. Check the profile folder and projects.json.")
+        return web.Response(status=400, text="Cannot read or save Packwright: Preview Edition projects. Check the profile folder and projects.json.")
 
 
 @routes.post("/packwright/knowledge")
@@ -527,7 +542,7 @@ async def chat(request):
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return web.Response(status=502, text="Cannot list OpenCode models.")
     if lock.locked():
-        raise web.HTTPConflict(text="A Packwright request is already running.")
+        raise web.HTTPConflict(text="A Packwright: Preview Edition request is already running.")
     async with lock:
         owner = None
         options = {}
@@ -565,7 +580,8 @@ async def chat(request):
                     except Exception as exc:
                         failures["mcp"] = str(exc) or type(exc).__name__
                         use_mcp = full = False
-                catalog = {**catalog, CANVAS_TOOL: CANVAS_SPEC}
+                catalog = {**catalog, CANVAS_TOOL: CANVAS_SPEC,
+                           CANVAS_RUN_TOOL: CANVAS_RUN_SPEC}
                 if use_mcp:
                     owner = (origin, user, session)
                     stopped = active_mcp[owner] = asyncio.Event()
@@ -621,6 +637,8 @@ async def chat(request):
                                 if function["name"] == CANVAS_TOOL:
                                     proposals.append(canvas_proposal(lookup["arguments"], ""))
                                     value = json.dumps({"proposed": True})
+                                elif canvas_run_request(lookup):
+                                    return web.json_response({"canvasRun": True, "reply": message})
                                 elif full:
                                     value = await mcp_actions.lookup_result(origin, catalog, lookup, workflow)
                                 else:
@@ -655,6 +673,8 @@ async def chat(request):
                 lookup = result.pop("mcp", None)
                 if isinstance(lookup, dict) and lookup.get("tool") == CANVAS_TOOL:
                     return web.json_response(canvas_proposal(lookup.get("arguments"), result["reply"]))
+                if isinstance(lookup, dict) and canvas_run_request(lookup):
+                    return web.json_response({"canvasRun": True, "reply": result["reply"]})
                 if isinstance(lookup, dict) and lookup.get("tool") == "packwright_save_knowledge":
                     args = lookup.get("arguments")
                     try:

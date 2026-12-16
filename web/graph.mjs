@@ -83,6 +83,15 @@ export function context(app, defs, text, lookup = []) {
   };
 }
 
+export async function runCanvas(app, api) {
+  check(
+    !app.canvas.graph || app.canvas.graph === app.graph,
+    "Open the main workflow before running this graph.",
+  );
+  check(api.clientId, "The canvas is disconnected from ComfyUI. Reconnect it before running.");
+  return await app.queuePrompt(0);
+}
+
 export function applyPlan(app, lite, plan, expected, retry = false) {
   const g = app.graph;
   check(

@@ -59,7 +59,7 @@ $("mcpSetup").onclick = () => post("mcp", last.mcp.installed ? "test" : "install
 function showMcp(mcp) {
   $("mcpOffer").hidden = !mcp || mcp.installed || mcp.dismissed;
   if (!mcp) {
-    $("mcpStatus").textContent = "Reload ComfyUI to update Packwright.";
+    $("mcpStatus").textContent = "Reload ComfyUI to update Packwright: Preview Edition.";
     $("mcpSetup").disabled = true;
     return;
   }
@@ -67,7 +67,7 @@ function showMcp(mcp) {
   $("mcpMode").disabled = !!mcp.pending || busy;
   $("mcpStop").hidden = !busy || !mcp.enabled || mcp.mode !== "full";
   $("mcpPolicy").textContent = mcp.mode === "full"
-    ? "Use ComfyUI MCP with full access through Packwright, as you would through another agent. This can share local data, run jobs, change files, install software, restart ComfyUI or spend credits."
+    ? "Use ComfyUI MCP with full access through Packwright: Preview Edition, as you would through another agent. This can share local data, run jobs, change files, install software, restart ComfyUI or spend credits."
     : "Review each MCP tool call before it runs.";
   $("mcpSetup").textContent = !mcp.installed ? "Install and enable"
     : mcp.enabled ? "Test connection" : "Enable and test";
@@ -150,7 +150,7 @@ function connection(ok) {
     } else {
       const warning = icon("warning");
       warning.setAttribute("aria-hidden", "true");
-      status.replaceChildren(warning, "Open Packwright from the ComfyUI sidebar");
+      status.replaceChildren(warning, "Open Packwright: Preview Edition from the ComfyUI sidebar");
     }
   }
   resize();

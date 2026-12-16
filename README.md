@@ -1,4 +1,4 @@
-# Packwright by BExplains
+# Packwright: Preview Edition by BExplains
 
 > [!CAUTION]
 > **BEST-EFFORT WORK IN PROGRESS — RESULTS DEPEND ON THE LLM YOU USE.**
@@ -65,7 +65,7 @@ Restart ComfyUI, then open Packwright in the sidebar and configure a provider. T
 
 The installer does not download the connector or replace connector code that is already installed. To update the connector, update its `custom_nodes/ComfyUI-Packwright` directory and restart ComfyUI. The selected agent folder is read for each new chat request; updating its guides does not require reinstalling the connector.
 
-The sidebar and direct canvas edits work without MCP. Existing MCP installations are detected automatically when their executables are available to ComfyUI. Restart ComfyUI after updating Packwright, then reopen its companion window.
+The sidebar, direct canvas edits and requests to run the current canvas work without MCP. Packwright queues a current-canvas run through the connected ComfyUI tab, so node progress and previews appear on that canvas. Existing MCP installations are detected automatically when their executables are available to ComfyUI. Restart ComfyUI after updating Packwright, then reopen its companion window.
 
 Chat streams the provider's reply preview and reports MCP tool activity while a request is running. The final response still controls any proposed canvas edit. Streaming shows progress; it does not shorten model or tool execution time.
 
@@ -118,6 +118,8 @@ In Review mode choose **Approve once** or **Discard**. Approval expires after fi
 In Full mode Packwright connects to MCP and exposes the discovered tools to each provider. Codex and OpenCode use the JSON bridge. Chat Completions providers receive the tools as functions. Packwright forwards tool results and leaves the MCP server’s startup instructions out of the provider prompt. The bridge is also available when an endpoint explicitly rejects tool support. Each additional provider turn can add cost. Restarting the host can disconnect Packwright before it receives the result.
 
 With MCP enabled the local Packwright backend receives the canvas JSON separately from the provider request. Workflow tools use a temporary file. The provider receives the usual graph summary and requested tool results, which can include widget values, workflow notes, filenames, job details, errors, output URLs and system information. Keep secrets out of workflows. Disable MCP in Settings to stop these requests.
+
+“Run this workflow” for the current canvas uses the live tab's Run path, even when a model requests `run_workflow` with `workflow_path: "@canvas"`. This keeps Preview Image and other node outputs attached to the visible graph. Running a separate workflow file through Comfy MCP still uses its own job path. A canvas run is queued, not completed, when Packwright reports that it was queued; inspect the canvas and queue for the result.
 
 ### MCP access and risks
 

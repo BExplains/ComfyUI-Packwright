@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyPlan, context, stamp } from "../web/graph.mjs";
+import { applyPlan, context, runCanvas, stamp } from "../web/graph.mjs";
 
 function setup() {
   const original = {
@@ -71,6 +71,17 @@ test("selected context omits credential widgets", () => {
   const data = context(app, new Map(), "explain");
   assert.equal(data.graph[0].selected, true);
   assert.ok(!JSON.stringify(data).includes("secret"));
+});
+test("canvas run uses the active tab's queue and requires its connection", async () => {
+  const { app } = setup();
+  const calls = [];
+  app.queuePrompt = async (number) => { calls.push(number); return true; };
+  await assert.rejects(runCanvas(app, {}), /disconnected/);
+  assert.equal(await runCanvas(app, { clientId: "canvas-client" }), true);
+  assert.deepEqual(calls, [0]);
+  app.canvas.graph = {};
+  await assert.rejects(runCanvas(app, { clientId: "canvas-client" }), /main workflow/);
+  assert.deepEqual(calls, [0]);
 });
 test("a failure after wiring rolls back the new node", () => {
   const { graph, plan, apply, original } = setup();
