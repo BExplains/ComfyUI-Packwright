@@ -33,6 +33,30 @@ Packwright is a local preview with projects, saved conversations, personal and p
 
 You need a working ComfyUI installation, access through `127.0.0.1` or `localhost`, and one configured [chat provider](#providers-and-data). RefPacks packages are needed for RefPacks nodes. Comfy MCP is recommended and optional.
 
+### Quick install from the ComfyUI folder
+
+Open a terminal in the ComfyUI directory that contains `custom_nodes/`. These commands are for a fresh installation and require Git, Python and access to this repository while it is private. They put the agent beside ComfyUI and the connector inside `custom_nodes/`.
+
+PowerShell (Windows):
+
+```powershell
+git clone https://github.com/BExplains/ComfyUI-Packwright.git .\custom_nodes\ComfyUI-Packwright
+git clone https://github.com/BExplains/packwright.git ..\packwright
+python ..\packwright\install_connector.py .\custom_nodes
+```
+
+Shell (Linux or macOS):
+
+```sh
+git clone https://github.com/BExplains/ComfyUI-Packwright.git ./custom_nodes/ComfyUI-Packwright
+git clone https://github.com/BExplains/packwright.git ../packwright
+python3 ../packwright/install_connector.py ./custom_nodes
+```
+
+Restart ComfyUI, then open Packwright in the sidebar and configure a provider. The installer records the cloned agent folder; it does not install or update Comfy MCP.
+
+### Manual installation
+
 1. Clone or download the [Packwright agent](https://github.com/BExplains/packwright) to a folder **outside** ComfyUI. Keep its `SKILL.md`, `Roles/` and `knowledge/` together.
 2. Clone or download this connector repository into the `custom_nodes` directory used by your ComfyUI installation. Name the folder `ComfyUI-Packwright`; its `__init__.py` and `web/` must be directly inside that folder. Git access to this repository is required while it is private.
 3. From the agent folder, run `python install_connector.py "<path to ComfyUI/custom_nodes>"`. This verifies an existing connector and records that agent folder for the sidebar. If the connector was extracted somewhere else instead, add `--connector-source "<path to extracted ComfyUI-Packwright>"`; the installer copies it when the target does not exist. You can also select the agent folder later under **Gear → Packwright agent → Use this folder**.
