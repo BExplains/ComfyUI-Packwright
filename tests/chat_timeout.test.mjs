@@ -11,6 +11,8 @@ test("chat requests opt out of ComfyUI's short fetch timeout", async () => {
   const env = {
     current: { messages, provider: "OpenCode", project: "general" },
     proposal: null, busy: false, draft: "", autoApply: false,
+    activeRequest: null, pendingCancel: Promise.resolve(), AbortController,
+    crypto: { randomUUID: () => "request-1" },
     lastConnectionError: undefined, streamText: "", streamStatus: "",
     append: (role, text) => messages.push({ role, text }),
     broadcast: () => previews.push(env.streamText), app: { graph: {} }, stamp: () => "stamp", defs: new Map(),

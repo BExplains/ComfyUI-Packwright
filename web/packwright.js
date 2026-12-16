@@ -18,6 +18,8 @@ let agent = { folder: "", message: "" };
 let profile, revision, storageKey, initialized, previous, saveError = "";
 let writes = Promise.resolve();
 const session = crypto.randomUUID();
+let activeRequest = null;
+let pendingCancel = Promise.resolve();
 const secrets = new Map();
 const fresh = (project, provider) => ({
   id: crypto.randomUUID(),
@@ -223,6 +225,8 @@ function actionResult(title, result) {
   return title + "\n" + result;
 }
 async function ask(text, keepDraft = false) {
+  const request = { id: crypto.randomUUID(), controller: new AbortController(), cancelled: false };
+  activeRequest = request;
   if (proposal?.approval) proposal = null;
   busy = true;
   streamText = streamStatus = "";
@@ -231,6 +235,8 @@ async function ask(text, keepDraft = false) {
   broadcast();
   let lookup = [];
   try {
+    await pendingCancel;
+    if (request.cancelled) return;
     while (true) {
       let answer;
       {
@@ -239,6 +245,7 @@ async function ask(text, keepDraft = false) {
         const res = await api.fetchApi("/packwright/chat/stream", {
           method: "POST",
           timeoutMs: null,
+          signal: request.controller.signal,
           headers: { "Content-Type": "application/json", "X-Packwright": "1" },
           body: JSON.stringify({
             provider: current.provider,
@@ -249,6 +256,7 @@ async function ask(text, keepDraft = false) {
             previousConnectionError: lastConnectionError,
             mcpMode: mcp.mode,
             session,
+            requestId: request.id,
             localWorkflow: mcp.enabled ? app.graph.serialize() : undefined,
             profile,
             project: current.project,
@@ -256,11 +264,13 @@ async function ask(text, keepDraft = false) {
           }),
         });
         answer = await readChatStream(res, (event) => {
+          if (request.cancelled) return;
           if (event.type === "preview") streamText = event.text;
           if (event.type === "activity") streamStatus = event.text;
           broadcast();
         });
       }
+      if (request.cancelled) return;
       lastConnectionError = undefined;
       if (answer.stopped) break;
       if (answer.canvasRun === true) {
@@ -303,10 +313,31 @@ async function ask(text, keepDraft = false) {
       break;
     }
 
+  } catch (ex) {
+    if (!request.cancelled) throw ex;
   } finally {
-    busy = false;
-    streamText = streamStatus = "";
+    if (activeRequest === request) {
+      activeRequest = null;
+      busy = false;
+      streamText = streamStatus = "";
+      broadcast();
+    }
   }
+}
+
+function cancelActiveRequest() {
+  const request = activeRequest;
+  if (!request || request.cancelled) return;
+  request.cancelled = true;
+  activeRequest = null;
+  busy = false;
+  streamText = streamStatus = "";
+  append("assistant", "Cancelled");
+  broadcast();
+  pendingCancel = pendingCancel.then(() =>
+    profileRequest("chat/cancel", { session, requestId: request.id }))
+    .catch((ex) => { error = "Could not stop the provider: " + ex.message; broadcast(); })
+    .finally(() => request.controller.abort());
 }
 
 window.addEventListener("message", async (e) => {
@@ -322,6 +353,10 @@ window.addEventListener("message", async (e) => {
 async function handleAction(data, send, reply) {
   const { pwAction: a, value: v } = data || {};
   if (!a) return;
+  if (a === "cancel") {
+    cancelActiveRequest();
+    return;
+  }
   if (a === "mcp") {
     if (v === "stop" && busy) {
       try {

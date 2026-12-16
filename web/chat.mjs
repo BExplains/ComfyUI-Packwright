@@ -11,6 +11,7 @@ const icons = {
   new: "M13 5H4v15h15v-9M9 15l1-4 9-9 3 3-9 9z",
   pop: "M13 4h7v7M20 4 9 15M10 5H4v15h15v-6",
   send: "M12 20V4m-7 7 7-7 7 7",
+  stop: "M6 6h12v12H6z",
   close: "M6 6l12 12M18 6 6 18",
   add: "M3 4h7v6H3zM14 14h7v6h-7zM10 7h7v7",
   select: "M4 3l16 9-7 1-3 7z",
@@ -103,7 +104,7 @@ let busy = false,
 function resize() {
   draft.style.height = "auto";
   draft.style.height = draft.scrollHeight + "px";
-  $("send").disabled = busy || !connected || !draft.value.trim();
+  $("send").disabled = !busy && (!connected || !draft.value.trim());
 }
 draft.oninput = () => {
   resize();
@@ -112,15 +113,18 @@ draft.oninput = () => {
 draft.onkeydown = (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    if (!$("send").disabled) draft.form.requestSubmit();
+    if (!busy && !$("send").disabled) draft.form.requestSubmit();
   }
 };
 draft.form.onsubmit = (e) => {
   e.preventDefault();
   if (!$("send").disabled) {
-    post("send", draft.value);
-    draft.value = "";
-    resize();
+    if (busy) post("cancel");
+    else {
+      post("send", draft.value);
+      draft.value = "";
+      resize();
+    }
   }
 };
 for (const [name, text] of [
@@ -221,6 +225,9 @@ function receive(data) {
   $("autoApply").checked = s.autoApply;
   $("autoApply").disabled = s.busy;
   busy = s.busy;
+  $("send").replaceChildren(icon(busy ? "stop" : "send"));
+  $("send").title = busy ? "Stop request" : "Send message";
+  $("send").setAttribute("aria-label", $("send").title);
   if (
     draft.value !== s.draft &&
     (document.activeElement !== draft || !draft.value || busy)

@@ -24,6 +24,8 @@ routes = PromptServer.instance.routes
 PROGRESS_KEY = web.RequestKey("packwright_progress", object)
 lock = asyncio.Lock()
 active_mcp = {}
+active_chats = {}
+cancelled_chats = {}
 
 
 class ReplyPreview:
@@ -378,7 +380,7 @@ async def google_cli(provider, prompt, model="", stop=None, progress=None):
     return answer
 
 
-def opencode_run(prompt, model, progress=None):
+def opencode_run(prompt, model, progress=None, stop=None):
     binary = shutil.which("opencode")
     if os.name == "nt" and not shutil.which("opencode.exe"):
         bundled = Path(os.getenv("LOCALAPPDATA", "")) / "Programs/ai.opencode.desktop/resources/opencode-cli.exe"
@@ -415,6 +417,14 @@ def opencode_run(prompt, model, progress=None):
                                   stderr=subprocess.DEVNULL,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
                 timed_out = threading.Event()
+                finished = threading.Event()
+                def cancel_process():
+                    while not finished.wait(0.2):
+                        if stop is not None and stop.is_set():
+                            process.terminate()
+                            return
+                watcher = threading.Thread(target=cancel_process, daemon=True)
+                watcher.start()
                 def expire():
                     timed_out.set()
                     process.kill()
@@ -436,8 +446,12 @@ def opencode_run(prompt, model, progress=None):
                     writer.join(timeout=3)
                 finally:
                     timer.cancel()
+                    finished.set()
+                    watcher.join(timeout=1)
                     if process.poll() is None:
                         process.kill()
+                if stop is not None and stop.is_set():
+                    return ""
                 if timed_out.is_set():
                     raise ValueError("OpenCode took too long to answer.")
         else:
@@ -696,7 +710,9 @@ async def chat(request):
         raise web.HTTPConflict(text="A Packwright: Preview Edition request is already running.")
     async with lock:
         owner = None
+        chat_owner = None
         options = {}
+        stopped = asyncio.Event()
         try:
             provider = data.pop("provider")
             options = data.pop("connection", {})
@@ -708,6 +724,7 @@ async def chat(request):
             full = data.pop("mcpMode", None) == "full" and use_mcp
             workflow = data.pop("localWorkflow", None)
             session = data.pop("session", None)
+            request_id = data.pop("requestId", None)
             data.pop("mcpResult", None)
             data.pop("mcpResults", None)
             catalog = {}
@@ -718,6 +735,11 @@ async def chat(request):
                 project = data.pop("project", None)
                 data.pop("localPreferences", None)
                 user, root = profile(request, data)
+                if isinstance(session, str) and isinstance(request_id, str):
+                    chat_owner = (request.headers["Origin"], user, session, request_id)
+                    active_chats[chat_owner] = (stopped, asyncio.current_task(), provider)
+                    if cancelled_chats.pop(chat_owner, 0):
+                        stopped.set()
                 data.pop("profile", None)
                 failures = {}
                 try:
@@ -735,7 +757,7 @@ async def chat(request):
                            CANVAS_RUN_TOOL: CANVAS_RUN_SPEC}
                 if use_mcp:
                     owner = (origin, user, session)
-                    stopped = active_mcp[owner] = asyncio.Event()
+                    active_mcp[owner] = stopped
                     if not full or provider in ("Codex", "Claude", "Antigravity", "Gemini", "OpenCode"):
                         system += mcp_actions.full_guide(catalog)
                     else:
@@ -756,21 +778,21 @@ async def chat(request):
                 query = json.dumps(data, ensure_ascii=False)
             fallback = False
             while True:
-                if full and (stopped.is_set() or request.transport is None or request.transport.is_closing()):
+                if stopped.is_set() or request.transport is None or request.transport.is_closing():
                     return web.json_response({"stopped": True})
                 if progress:
                     progress({"type": "activity", "text": "Waiting for " + provider})
                 if provider == "Codex":
-                    raw = await codex(system + "\n" + query, stopped if full else None, progress=progress)
+                    raw = await codex(system + "\n" + query, stopped, progress=progress)
                 elif provider == "Claude":
                     raw = await claude(system + "\n" + query, options.get("model", ""),
-                                       stopped if full else None, progress)
+                                       stopped, progress)
                 elif provider in ("Antigravity", "Gemini"):
                     raw = await google_cli(provider, system + "\n" + query, options.get("model", ""),
-                                           stopped if full else None, progress)
+                                           stopped, progress)
                 elif provider == "OpenCode":
                     raw = await asyncio.to_thread(opencode_run, system + "\n" + query,
-                                                  options.get("model", ""), progress)
+                                                  options.get("model", ""), progress, stopped)
                 else:
                     raw = await compatible(provider, options, system, query,
                                            catalog if not testing and (full or not use_mcp) and not fallback else None,
@@ -811,6 +833,8 @@ async def chat(request):
                             combined["reply"] = "\n".join(plan["reply"] for plan in proposals if plan["reply"]) or message
                             return web.json_response(combined)
                         continue
+                if stopped.is_set():
+                    return web.json_response({"stopped": True})
                 if testing:
                     if not raw or not raw.strip():
                         raise ValueError("Provider returned no text.")
@@ -821,7 +845,7 @@ async def chat(request):
                 if not result.keys() & {"reply", "mcp", "nodes", "links", "updates", "lookup"}:
                     result = {"reply": raw}
                 result.setdefault("reply", "")
-                if full and (stopped.is_set() or request.transport is None or request.transport.is_closing()):
+                if stopped.is_set() or request.transport is None or request.transport.is_closing():
                     return web.json_response({"stopped": True})
                 result.pop("approval", None)
                 lookup = result.pop("mcp", None)
@@ -866,8 +890,35 @@ async def chat(request):
                 detail = detail.replace(token, "[redacted]")
             return web.Response(status=502, text=detail)
         finally:
+            if chat_owner is not None:
+                active_chats.pop(chat_owner, None)
             if owner is not None:
                 active_mcp.pop(owner, None)
+
+
+@routes.post("/packwright/chat/cancel")
+async def cancel_chat(request):
+    check_request(request, 2048)
+    data = await request.json()
+    user, _ = profile(request, data)
+    if not isinstance(data.get("session"), str) or not isinstance(data.get("requestId"), str):
+        raise web.HTTPBadRequest(text="Session and request ID are required.")
+    key = (request.headers["Origin"], user, data.get("session"), data.get("requestId"))
+    active = active_chats.get(key)
+    if active:
+        stop, task, provider = active
+        stop.set()
+        if provider not in ("Codex", "Claude", "Antigravity", "Gemini", "OpenCode"):
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    else:
+        # The cancellation can arrive before the chat request is registered.
+        now = asyncio.get_running_loop().time()
+        cancelled_chats.update({key: now + 30})
+        for old, expiry in list(cancelled_chats.items()):
+            if expiry <= now:
+                cancelled_chats.pop(old, None)
+    return web.json_response({"cancelled": True})
 
 
 @routes.post("/packwright/chat/stream")
@@ -896,6 +947,10 @@ async def chat_stream(request):
             except asyncio.TimeoutError:
                 continue
             await send(event)
+        if task.cancelled():
+            await send({"type": "result", "data": {"stopped": True}})
+            await response.write_eof()
+            return response
         result = await task
         if result.status == 200:
             await send({"type": "result", "data": json.loads(result.body)})
@@ -903,6 +958,10 @@ async def chat_stream(request):
             await send({"type": "error", "text": result.text or result.reason})
         await response.write_eof()
     except (ConnectionResetError, asyncio.CancelledError):
+        for (origin, _, session, request_id), (stop, _, _) in list(active_chats.items()):
+            if (origin == request.headers.get("Origin") and session == payload.get("session")
+                    and request_id == payload.get("requestId")):
+                stop.set()
         for (origin, _, session), stop in list(active_mcp.items()):
             if origin == request.headers.get("Origin") and session == payload.get("session"):
                 stop.set()

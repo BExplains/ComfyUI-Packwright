@@ -67,7 +67,7 @@ The installer does not download the connector or replace connector code that is 
 
 The sidebar, direct canvas edits and requests to run the current canvas work without MCP. Packwright queues a current-canvas run through the connected ComfyUI tab, so node progress and previews appear on that canvas. Existing MCP installations are detected automatically when their executables are available to ComfyUI. Restart ComfyUI after updating Packwright, then reopen its companion window.
 
-Chat streams the provider's reply preview and reports MCP tool activity while a request is running. The final response still controls any proposed canvas edit. Streaming shows progress; it does not shorten model or tool execution time.
+Chat streams the provider's reply preview and reports MCP tool activity while a request is running. The final response still controls any proposed canvas edit. Streaming shows progress; it does not shorten model or tool execution time. While a request is running, the Send button becomes Stop. Stopping marks the turn Cancelled, ends the active provider request, ignores late response data, and lets you start another request.
 
 ### Recommended optional setup · Comfy MCP
 

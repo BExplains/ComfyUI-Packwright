@@ -15,6 +15,7 @@ test("a later chat turn retains the earlier proposal through serialization", asy
   const env = {
     current: { messages, provider: "Codex", project: "general" },
     proposal: null, busy: false, draft: "", autoApply: false,
+    activeRequest: null, pendingCancel: Promise.resolve(), AbortController,
     lastConnectionError: undefined, streamText: "", streamStatus: "",
     append: (role, text, details = {}) => {
       const message = { role, text, ...details };

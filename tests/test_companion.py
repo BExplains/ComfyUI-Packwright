@@ -1,4 +1,5 @@
 import importlib.util
+import asyncio
 import json
 from pathlib import Path
 import subprocess
@@ -76,6 +77,53 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([event["type"] for event in events],
                          ["activity", "preview", "preview", "result"])
         self.assertEqual(events[-1]["data"], {"reply": "Hello"})
+
+    async def test_chat_cancel_stops_provider_and_releases_lock(self):
+        headers = {"Origin": self.origin, "X-Packwright": "1"}
+        started = asyncio.Event()
+        stopped = []
+        async def provider(prompt, stop=None, progress=None):
+            started.set()
+            try:
+                while not stop.is_set():
+                    await asyncio.sleep(0.01)
+                return ""
+            finally:
+                stopped.append(stop.is_set())
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package, "codex", side_effect=provider):
+            response = await self.client.post("/packwright/chat/stream", headers=headers,
+                json={"provider": "Codex", "session": "tab", "requestId": "first", "useMcp": False})
+            await asyncio.wait_for(started.wait(), 2)
+            wrong = await self.client.post("/packwright/chat/cancel", headers=headers,
+                json={"session": "tab", "requestId": "other"})
+            self.assertEqual(await wrong.json(), {"cancelled": True})
+            self.assertTrue(self.package.lock.locked())
+            cancel = await self.client.post("/packwright/chat/cancel", headers=headers,
+                json={"session": "tab", "requestId": "first"})
+            self.assertEqual(await cancel.json(), {"cancelled": True})
+            events = [json.loads(line) async for line in response.content]
+        self.assertTrue(stopped == [True])
+        self.assertEqual(events[-1], {"type": "result", "data": {"stopped": True}})
+        self.assertFalse(self.package.lock.locked())
+        self.assertFalse(self.package.active_chats)
+
+    async def test_cancel_before_chat_registration_skips_provider(self):
+        headers = {"Origin": self.origin, "X-Packwright": "1"}
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package, "codex") as provider:
+            cancelled = await self.client.post("/packwright/chat/cancel", headers=headers,
+                json={"session": "tab", "requestId": "early"})
+            self.assertEqual(await cancelled.json(), {"cancelled": True})
+            response = await self.client.post("/packwright/chat", headers=headers,
+                json={"provider": "Codex", "session": "tab", "requestId": "early"})
+            self.assertEqual(await response.json(), {"stopped": True})
+            provider.assert_not_called()
+        self.assertFalse(self.package.active_chats)
 
     async def test_canvas_tool_on_empty_graph_without_mcp(self):
         plan = {"nodes": [{"id": "p", "type": "PreviewImage"}], "links": [], "updates": []}

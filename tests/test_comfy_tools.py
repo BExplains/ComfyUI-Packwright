@@ -30,6 +30,23 @@ class ComfyToolsTests(unittest.TestCase):
         self.assertEqual(seen, ["first", "second"])
         self.assertEqual(result[0].returncode, 0)
 
+    def test_native_process_stops_on_cancellation(self):
+        started, stop = threading.Event(), threading.Event()
+        result = []
+        def run():
+            with tempfile.TemporaryDirectory() as folder:
+                result.append(tools.native_run(
+                    [sys.executable, "-u", "-c",
+                     "import sys,time; sys.stdin.read(); print('ready',flush=True); time.sleep(30)"],
+                    folder, "input", stop, lambda line: started.set()))
+        worker = threading.Thread(target=run)
+        worker.start()
+        self.assertTrue(started.wait(3))
+        stop.set()
+        worker.join(3)
+        self.assertFalse(worker.is_alive())
+        self.assertNotEqual(result[0].returncode, 0)
+
     def test_installer_reports_real_process_activity(self):
         seen = []
         result = tools.run([sys.executable, "-c", "import time; print('working', flush=True); time.sleep(1.2)"],
