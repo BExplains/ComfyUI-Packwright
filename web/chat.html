@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Packwright by BExplains</title>
+    <link rel="stylesheet" href="./chat.css?v=4" />
+  </head>
+  <body>
+    <header>
+      <button
+        id="history"
+        title="Chat history"
+        aria-label="Chat history"
+      ></button>
+      <strong>Packwright<small id="projectName"></small></strong>
+      <button
+        id="undo"
+        title="Undo last Packwright edit"
+        aria-label="Undo last Packwright edit"
+        disabled
+      ></button>
+      <button id="new" title="New chat" aria-label="New chat"></button>
+      <button
+        id="pop"
+        title="Open in a separate window"
+        aria-label="Open in a separate window"
+      ></button>
+    </header>
+    <nav hidden>
+      <div class="row">
+        <strong>Projects</strong
+        ><button id="close" aria-label="Close history"></button>
+      </div>
+      <button id="addProject">＋ New project</button>
+      <div id="recent"></div>
+    </nav>
+    <main>
+      <section id="intro">
+        <svg
+          viewBox="0 0 48 48"
+          width="46"
+          height="46"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.6"
+          stroke-linejoin="round"
+        >
+          <path
+            d="M5 13 24 3l19 10-19 10zM5 13v21l19 10V23M43 13v11M14 8l19 10v7"
+          />
+          <path d="m31 35 4 4 9-11" stroke-linecap="round" />
+        </svg>
+        <h1>Packwright</h1>
+        <div class="by">by BExplains</div>
+        <h2>What would you like to build?</h2>
+        <div id="ideas"></div>
+      </section>
+      <p id="agentNotice" role="status" hidden></p>
+      <section id="thread" aria-live="polite"></section>
+      <section id="plan" hidden></section>
+      <section id="mcpOffer" hidden>
+        <strong>Recommended · Comfy MCP</strong>
+        <p>Use ComfyUI MCP with full access through Packwright, as you would through another agent. This can share local data, run jobs, change files, install software, restart ComfyUI or spend credits. Choose Review in Settings for more control.</p>
+        <p>Optional. Installs Comfy-Org’s server from GitHub and comfy-cli in a separate Python environment.</p>
+        <div class="row">
+          <button id="mcpAccept">Install and enable</button>
+          <button id="mcpSkip">Skip</button>
+        </div>
+        <div id="mcpProgress" role="status"></div>
+      </section>
+      <p id="error" role="alert"></p>
+    </main>
+    <footer>
+      <form>
+        <textarea
+          id="draft"
+          rows="2"
+          maxlength="6000"
+          placeholder="Ask Packwright…"
+          aria-label="Message Packwright"
+        ></textarea>
+        <div class="row">
+          <button
+            type="button"
+            id="gear"
+            title="Settings"
+            aria-label="Settings"
+          ></button>
+          <select id="provider" aria-label="Model provider">
+            <option>Codex</option>
+            <option>OpenCode</option>
+            <option>OpenAI compatible</option>
+            <option>LM Studio</option>
+            <option>llama.cpp</option>
+          </select>
+          <button
+            id="send"
+            aria-label="Send message"
+            title="Send message"
+            type="submit"
+            disabled
+          ></button>
+        </div>
+      </form>
+      <button id="mcpStop" hidden>Stop further MCP calls</button>
+      <div id="status" role="alert">Connecting to ComfyUI…</div>
+    </footer>
+    <dialog id="settings">
+      <div class="row">
+        <strong>Settings</strong
+        ><button id="back" aria-label="Close settings"></button>
+      </div>
+      <div class="fields">
+        <h2>Canvas</h2>
+        <label><input type="checkbox" id="autoApply" /> Auto Apply</label>
+        <p>
+          Apply new proposals immediately. You can retry or undo them. Workflows
+          still run manually.
+        </p>
+        <h2>Comfy MCP <small>Optional</small></h2>
+        <label>Tool access
+          <select id="mcpMode">
+            <option value="full">Full · All server tools</option>
+            <option value="review">Review · Approve tool calls</option>
+          </select>
+        </label>
+        <p id="mcpPolicy"></p>
+        <p id="mcpDetails">Setup clones Comfy-Org/comfy-mcp from GitHub and installs it with comfy-cli in a separate environment. Requires Git and internet access.</p>
+        <div class="knowledge-actions">
+          <button id="mcpCheck">Check install status</button>
+          <button id="mcpSetup">Install and enable</button>
+          <button id="mcpReinstall" hidden>Reinstall Comfy MCP</button>
+          <button id="mcpDisable" hidden>Disable Comfy MCP</button>
+        </div>
+        <p id="mcpStatus" role="status"></p>
+        <h2>Packwright agent</h2>
+        <label>Agent folder on the ComfyUI machine<input id="agentFolder" type="text" placeholder="Folder containing SKILL.md"></label>
+        <button type="button" id="setAgent">Use this folder</button>
+        <p id="agentFeedback" role="status"></p>
+        <h2>Local knowledge</h2>
+        <p>Personal knowledge is shared across this ComfyUI installation. Project knowledge stays in the active profile. Chat sends both to the selected provider. Leave out secrets.</p>
+        <div class="knowledge-actions">
+          <button id="personalNotes">Personal · This installation</button>
+          <button id="projectNotes">Project</button>
+        </div>
+        <h2>Model connection</h2>
+        <label>Provider<select id="source"></select></label>
+        <p id="hint"></p>
+        <label
+          >Base URL<input id="endpoint" type="url" autocomplete="off"
+        /></label>
+        <label>Model<input id="model" autocomplete="off" /></label>
+        <label
+          >API key<input
+            id="secret"
+            type="password"
+            autocomplete="off"
+            placeholder="Optional"
+        /></label>
+        <label id="forgetLabel"
+          ><input type="checkbox" id="forget" /> Forget saved key</label
+        >
+        <p id="privacy">
+          Keys stay in memory until you reload ComfyUI. Changing the URL clears
+          the previous key.
+        </p>
+        <div class="row">
+          <button id="save">Save and use</button
+          ><button id="test">Test connection</button>
+        </div>
+        <p role="status" id="feedback"></p>
+      </div>
+    </dialog>
+    <dialog id="knowledge">
+      <div class="row">
+        <strong id="notesTitle"></strong>
+        <button id="closeNotes" aria-label="Close knowledge editor"></button>
+      </div>
+      <p id="notesHint"></p>
+      <label>Notes (Markdown)
+        <textarea id="notesText" rows="10" maxlength="16000" autocomplete="off"></textarea>
+      </label>
+      <p id="notesStatus" role="status"></p>
+      <div class="row">
+        <button id="saveNotes">Save notes</button>
+        <button id="downloadNotes" type="button">Download file</button>
+        <button id="cancelNotes">Cancel</button>
+      </div>
+    </dialog>
+    <dialog id="manage">
+      <div class="row">
+        <strong id="caption"></strong
+        ><button id="cancel" aria-label="Cancel"></button>
+      </div>
+      <label>Name<input id="name" maxlength="90" autocomplete="off" /></label>
+      <label>Project<select id="destination"></select></label>
+      <div class="row">
+        <button id="confirm">Save</button><button id="remove">Delete</button>
+      </div>
+    </dialog>
+    <script type="module" src="./chat.mjs?v=5"></script>
+  </body>
+</html>

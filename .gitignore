@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.env
+node_modules/
+*.log
+
+# Private Packwright preferences
+user-knowledge.md
+project-knowledge.md
+.packwright/
+
+agent-folder.txt
