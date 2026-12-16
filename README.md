@@ -1,5 +1,10 @@
 # Packwright: Preview Edition by BExplains
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="web/assets/packwright-bexplains-color-dark.svg">
+  <img src="web/assets/packwright-bexplains-color-light.svg" alt="Packwright by BExplains" width="365">
+</picture>
+
 > [!CAUTION]
 > **BEST-EFFORT WORK IN PROGRESS — RESULTS DEPEND ON THE LLM YOU USE.**
 >

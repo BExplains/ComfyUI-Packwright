@@ -1,0 +1,11 @@
+.packwright-sidebar-icon {
+  display: inline-block;
+  width: 1.5rem;
+  height: 1.5rem;
+  background: center / contain no-repeat url("./assets/packwright-mark-color-light.svg");
+}
+
+.dark-theme .packwright-sidebar-icon,
+:root:has(.dark-theme) .packwright-sidebar-icon {
+  background-image: url("./assets/packwright-mark-color-dark.svg");
+}

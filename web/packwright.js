@@ -645,11 +645,15 @@ app.registerExtension({
     defs.set(def.name, def);
   },
   setup() {
+    const sidebarStyle = document.createElement("link");
+    sidebarStyle.rel = "stylesheet";
+    sidebarStyle.href = new URL("./sidebar.css", import.meta.url).href;
+    document.head.append(sidebarStyle);
     app.extensionManager.registerSidebarTab({
       id: "packwright",
       title: displayName,
       tooltip: displayName + " by BExplains",
-      icon: "pi pi-comments",
+      icon: "packwright-sidebar-icon",
       type: "custom",
       async render(el) {
         el.textContent = "Loading " + displayName + " projects…";
