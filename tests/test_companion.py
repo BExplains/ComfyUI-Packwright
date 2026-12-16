@@ -415,6 +415,32 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
             invoke.assert_called_with(self.origin, "new_tool", {"number": 4}, full=True)
             self.assertFalse(self.package.active_mcp)
 
+    async def test_echoed_server_info_is_retried_and_install_requests_restart(self):
+        headers = {"Origin": self.origin, "X-Packwright": "1"}
+        catalog = {name: {"inputSchema": {"type": "object"}}
+                   for name in ("server_info", "install_node")}
+        server = {"workspace": {"path": "C:/ComfyUI", "manager_detected": "venv-package"}}
+        installed = {"installed": ["bexplains-refpacks"], "restart_required": True}
+        answers = [json.dumps({"mcp": {"tool": "server_info", "arguments": {}}}),
+                   "server_info\n" + json.dumps(server, indent=2),
+                   json.dumps({"mcp": {"tool": "install_node", "arguments": {
+                       "names": ["bexplains-refpacks"], "confirm_install": True}}}),
+                   json.dumps({"reply": "Installed the requested pack."})]
+        with patch.object(self.package, "profile", return_value=("default", None)), \
+                patch.object(self.package, "instructions", return_value="test"), \
+                patch.object(self.package.local_knowledge, "preferences", return_value={}), \
+                patch.object(self.package.comfy_tools, "discover", return_value=catalog), \
+                patch.object(self.package, "codex", side_effect=answers) as provider, \
+                patch.object(self.package.comfy_tools, "invoke", side_effect=[
+                    json.dumps(server), json.dumps(installed)]) as invoke:
+            response = await self.client.post("/packwright/chat", headers=headers, json={
+                "provider": "Codex", "session": "test", "useMcp": True, "mcpMode": "full"})
+            self.assertEqual(await response.json(), {
+                "reply": "Installed the requested pack.", "restartRequired": True})
+            self.assertEqual(provider.call_count, 4)
+            self.assertIn("Do not print tool output", provider.call_args_list[2].args[0])
+            self.assertEqual(invoke.call_count, 2)
+
     async def test_codex_routes_canvas_run_to_browser(self):
         headers = {"Origin": self.origin, "X-Packwright": "1"}
         body = {"provider": "Codex", "session": "test", "useMcp": True, "mcpMode": "full",

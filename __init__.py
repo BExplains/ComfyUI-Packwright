@@ -81,6 +81,26 @@ def parse_provider_reply(raw):
             except json.JSONDecodeError:
                 pass
         return {"reply": raw}
+
+
+def echoed_tool_result(reply, results):
+    """Recognize a provider returning the last MCP payload as its answer."""
+    if not isinstance(reply, str) or not results:
+        return None
+    last = results[-1]
+    name = last.get("request", {}).get("tool")
+    value = last.get("result")
+    if not isinstance(name, str) or not isinstance(value, str):
+        return None
+    body = reply.strip()
+    if body.startswith(name + "\n"):
+        body = body[len(name):].strip()
+    try:
+        return name if json.loads(body) == json.loads(value) else None
+    except (TypeError, ValueError):
+        return None
+
+
 LOCAL = {"LM Studio": "http://127.0.0.1:1234", "llama.cpp": "http://127.0.0.1:8080"}
 
 
@@ -690,7 +710,8 @@ async def mcp_action(request):
         if data["decision"] == "discard":
             return web.json_response({"result": "Discarded."})
         result = await asyncio.to_thread(mcp_actions.execute, origin, name, params, workflow)
-        return web.json_response({"result": result})
+        return web.json_response({"result": result,
+                                  "restartRequired": mcp_actions.restart_required(name, result)})
     except ValueError as exc:
         return web.Response(status=400, text=str(exc)[:400])
     except (OSError, KeyError, TypeError) as exc:
@@ -778,6 +799,8 @@ async def chat(request):
                     data["localPreferences"] = notes
                 query = json.dumps(data, ensure_ascii=False)
             fallback = False
+            echo_retries = 0
+            restart_needed = False
             while True:
                 if stopped.is_set() or request.transport is None or request.transport.is_closing():
                     return web.json_response({"stopped": True})
@@ -825,6 +848,7 @@ async def chat(request):
                                     value = json.dumps({"available": list(catalog)})
                             except ValueError as exc:
                                 value = str(exc)
+                            restart_needed |= mcp_actions.restart_required(function["name"], value)
                             if progress:
                                 progress({"type": "activity", "text": function["name"] + " returned"})
                             history.append({"role": "tool", "tool_call_id": item["id"], "content": value})
@@ -846,6 +870,18 @@ async def chat(request):
                 if not result.keys() & {"reply", "mcp", "nodes", "links", "updates", "lookup"}:
                     result = {"reply": raw}
                 result.setdefault("reply", "")
+                echoed = echoed_tool_result(result["reply"], data.get("mcpResults"))
+                if echoed:
+                    if echo_retries == 0:
+                        echo_retries += 1
+                        data["formatReminder"] = (
+                            "Your last response repeated the " + echoed + " tool result. "
+                            "Continue the user's request using the available tools. "
+                            "Do not print tool output or raw JSON in the reply.")
+                        query = json.dumps(data, ensure_ascii=False)
+                        continue
+                    result = {"reply": "Packwright received " + echoed +
+                              " data but did not complete the request. No installation was confirmed."}
                 if stopped.is_set() or request.transport is None or request.transport.is_closing():
                     return web.json_response({"stopped": True})
                 result.pop("approval", None)
@@ -879,8 +915,11 @@ async def chat(request):
                     if progress:
                         progress({"type": "activity", "text": "Using " + str(name or lookup.get("describe"))})
                     value = await mcp_actions.lookup_result(origin, catalog, lookup, workflow)
+                restart_needed |= mcp_actions.restart_required(name, value)
                 data.setdefault("mcpResults", []).append({"request": lookup, "result": value})
                 query = json.dumps(data, ensure_ascii=False)
+            if restart_needed:
+                result["restartRequired"] = True
             return web.json_response(result)
         except web.HTTPException:
             raise

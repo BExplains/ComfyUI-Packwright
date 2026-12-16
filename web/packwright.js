@@ -1,5 +1,6 @@
 import { companion } from "./companion.mjs";
 import { readChatStream } from "./stream.mjs";
+import { actionResult } from "./mcp-result.mjs";
 import { prepareUpdates } from "./updates.mjs?v=4";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -240,18 +241,6 @@ function applyProposal(edit) {
   edit.applied = true;
   append("assistant", "Applied to the canvas.");
 }
-function actionResult(title, result) {
-  try {
-    const info = JSON.parse(result);
-    if (info.prompt_id && info.status === "queued")
-      return "Queued the workflow. Job ID " + info.prompt_id;
-    if (info.download_id && !info.error)
-      return "Download " + (info.status || "submitted") + " · ID " + info.download_id;
-  } catch {
-    // Some MCP versions return plain text.
-  }
-  return title + "\n" + result;
-}
 async function ask(text, keepDraft = false) {
   const request = { id: crypto.randomUUID(), controller: new AbortController(), cancelled: false };
   activeRequest = request;
@@ -330,6 +319,8 @@ async function ask(text, keepDraft = false) {
         ? { plan: { nodes, links, updates: prepared }, applied: false } : null;
       append("assistant", answer.reply,
         edit ? { id: crypto.randomUUID(), proposal: edit } : {});
+      if (answer.restartRequired)
+        append("assistant", "Restart ComfyUI to load the installed nodes. A browser reload alone will not load them.");
       if (autoApply && edit) {
         try {
           applyProposal(edit);
@@ -519,6 +510,8 @@ async function handleAction(data, send, reply) {
           session, id: action.id, decision: v.decision,
         });
         append("assistant", actionResult(action.title, response.result));
+        if (response.restartRequired)
+          append("assistant", "Restart ComfyUI to load the installed nodes. A browser reload alone will not load them.");
       } finally {
         busy = false;
       }

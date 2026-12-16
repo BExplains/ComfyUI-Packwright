@@ -47,6 +47,16 @@ def full_call(origin, catalog, request, workflow):
     return execute(origin, name, params, workflow)
 
 
+def restart_required(name, value):
+    if name != "install_node":
+        return False
+    try:
+        result = json.loads(value)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(result, dict) and result.get("restart_required") is True
+
+
 def execute(origin, name, params, workflow):
     if isinstance(params, dict) and params.get("workflow_path") == "@canvas":
         return canvas_call(origin, name, params, workflow, full=True)
