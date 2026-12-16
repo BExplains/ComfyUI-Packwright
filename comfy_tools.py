@@ -1,5 +1,6 @@
 """Optional, local Comfy MCP integration. No third-party imports in ComfyUI."""
 from functools import lru_cache
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,9 +25,17 @@ _INSTALL_THREAD = None
 
 
 def private_binaries():
-    directory = HOME / "venv" / BIN
+    directory = managed_home() / "venv" / BIN
     pair = tuple(shutil.which(name, path=str(directory)) for name in ("comfy-mcp", "comfy"))
     return pair if all(pair) else None
+
+
+def managed_home():
+    # A managed MCP environment belongs to one ComfyUI installation. A venv
+    # left by another instance must not silently become available here.
+    root = str(workspace_root()).casefold() if os.name == "nt" else str(workspace_root())
+    identity = hashlib.sha256(root.encode("utf-8")).hexdigest()[:16]
+    return HOME / "instances" / identity
 
 
 def binaries():
@@ -91,8 +100,9 @@ def install(progress=None, force=False):
         git = shutil.which("git")
         if not git:
             raise ValueError("Install Git and restart ComfyUI, then retry.")
-        HOME.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=HOME) as work:
+        home = managed_home()
+        home.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=home) as work:
             source = Path(work) / "source"
             stage("Downloading Comfy MCP from GitHub")
             run([git, "clone", "--progress", "--depth", "1", "--branch", TAG, REPO, source],
@@ -102,7 +112,7 @@ def install(progress=None, force=False):
             if run([git, "-C", source, "rev-parse", "HEAD"], "Cannot verify Comfy MCP.",
                    progress=activity) != REVISION:
                 raise ValueError("The Comfy MCP release has changed. Installation stopped.")
-            venv = HOME / "venv"
+            venv = home / "venv"
             python = venv / BIN / ("python.exe" if os.name == "nt" else "python")
             create_error = "Could not create the isolated environment. Install uv or Python with venv support."
             uv = shutil.which("uv")
@@ -135,9 +145,15 @@ def install_status():
         state = _INSTALL_STATE.copy()
     now = time.monotonic()
     pair = binaries()
-    managed = bool(pair and Path(pair[0]).parent.resolve() == (HOME / "venv" / BIN).resolve())
+    managed = bool(pair and Path(pair[0]).parent.resolve() == (managed_home() / "venv" / BIN).resolve())
+    legacy = HOME / "venv" / BIN
+    old_pair = tuple(shutil.which(name, path=str(legacy)) for name in ("comfy-mcp", "comfy"))
     result = {"state": state["state"], "installed": bool(pair),
-              "source": "Packwright" if managed else "External" if pair else None}
+              "source": "Packwright" if managed else "External" if pair else None,
+              "workspace": str(workspace_root()),
+              "other_install": bool(not managed and all(old_pair))}
+    if pair and state["state"] != "running":
+        result.update(target_status(pair))
     if state["state"] == "running":
         result.update(step=state["step"], elapsed=int(now - state["started"]),
                       output_bytes=state["output_bytes"],
@@ -145,6 +161,22 @@ def install_status():
     elif state["state"] == "failed":
         result["error"] = state["error"]
     return result
+
+
+def target_status(pair):
+    """Check the workspace resolved by the CLI under Packwright's launch context."""
+    try:
+        root = workspace_root()
+        env = {**native_env(), "COMFY_PROJECT": str(root), "PYTHONUTF8": "1"}
+        process = subprocess.run([pair[1], "--json", "--where", "local", "env"],
+                                 cwd=root, env=env, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=20, creationflags=FLAGS)
+        report = json.loads(process.stdout)
+        target = report["data"]["workspace"]["path"]
+        matches = process.returncode == 0 and Path(target).resolve() == root.resolve()
+        return {"target": target, "target_matches": matches}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return {"target": None, "target_matches": False}
 
 
 def start_install(force=False):
@@ -185,7 +217,19 @@ def _install_worker(force=False):
 
 def native_config(origin):
     server, engine = binaries()
-    return server, {"COMFY_BIN": engine, "COMFY_LOCAL_URL": origin, "PYTHONUTF8": "1"}
+    return server, {"COMFY_BIN": engine, "COMFY_LOCAL_URL": origin, "PYTHONUTF8": "1",
+                    "COMFY_PROJECT": str(workspace_root())}
+
+
+def workspace_root():
+    # comfy-cli resolves its workspace from cwd. The ComfyUI process can be
+    # launched from anywhere, so anchor MCP to the code directory actually
+    # running this extension rather than comfy-cli's unrelated default.
+    import folder_paths
+    root = Path(folder_paths.__file__).resolve().parent
+    if not (root / "main.py").is_file():
+        raise ValueError("Cannot locate the running ComfyUI workspace.")
+    return root
 
 
 def native_env():
@@ -248,8 +292,9 @@ def invoke(origin, tool, params, *, full=False):
     server, settings = native_config(origin)
     env = {**native_env(), **settings}
     # The transport only issues MCP initialization, discovery and tool calls.
-    with subprocess.Popen([server], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, env=env, creationflags=FLAGS) as process:
+    with subprocess.Popen([server], cwd=workspace_root(), stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          env=env, creationflags=FLAGS) as process:
         timeout = params.get("timeout_seconds")
         seconds = 600 if full or tool == "install_node" else 100
         if full and isinstance(timeout, (int, float)) and 0 < timeout < threading.TIMEOUT_MAX - 60:

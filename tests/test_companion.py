@@ -333,6 +333,8 @@ class CompanionTests(unittest.IsolatedAsyncioTestCase):
             install.assert_not_called()
             self.assertEqual((await setup("install")).status, 200)
             install.assert_called_once_with(force=False)
+            self.assertEqual((await setup("install-local")).status, 200)
+            install.assert_called_with(force=True)
             self.assertEqual((await setup("reinstall")).status, 200)
             install.assert_called_with(force=True)
             call.assert_called_with(self.origin)

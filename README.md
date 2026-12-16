@@ -70,7 +70,7 @@ Restart ComfyUI, then open Packwright in the sidebar and configure a provider. T
 
 The installer does not download the connector or replace connector code that is already installed. To update the connector, update its `custom_nodes/ComfyUI-Packwright` directory and restart ComfyUI. The selected agent folder is read for each new chat request; updating its guides does not require reinstalling the connector.
 
-The sidebar, direct canvas edits and requests to run the current canvas work without MCP. Packwright queues a current-canvas run through the connected ComfyUI tab, so node progress and previews appear on that canvas. Existing MCP installations are detected automatically when their executables are available to ComfyUI. Restart ComfyUI after updating Packwright, then reopen its companion window.
+The sidebar, direct canvas edits and requests to run the current canvas work without MCP. Packwright queues a current-canvas run through the connected ComfyUI tab, so node progress and previews appear on that canvas. Existing MCP executables can be detected, but MCP stays disabled in a browser profile until you choose **Install and enable** or **Enable and test**. Restart ComfyUI after updating Packwright, then reopen its companion window.
 
 Chat streams the provider's reply preview and reports MCP tool activity while a request is running. The final response still controls any proposed canvas edit. Streaming shows progress; it does not shorten model or tool execution time. While a request is running, the Send button becomes Stop. Stopping marks the turn Cancelled, ends the active provider request, ignores late response data, and lets you start another request.
 
@@ -78,10 +78,10 @@ Chat streams the provider's reply preview and reports MCP tool activity while a 
 
 On first open, Packwright checks for [Comfy-Org/comfy-mcp](https://github.com/Comfy-Org/comfy-mcp) and its required [comfy-cli](https://github.com/Comfy-Org/comfy-cli) engine. It checks Packwright’s private environment, ComfyUI’s Python scripts directory and the server’s PATH. You can set `COMFY_BIN` to the full path of the CLI for a PATH-based server. A client configuration in another application alone does not make these executables available to ComfyUI.
 
-- **Install and enable** requires Git on PATH, Python 3.10+ with uv or venv and pip, internet access to GitHub and PyPI, and a writable home folder. Packwright clones the official v0.12.0 release into temporary storage, verifies its commit and installs it alongside comfy-cli 1.31.0 in `~/.packwright/comfy-mcp/venv`. It verifies the connection. The clone is temporary. ComfyUI’s Python packages and global MCP settings are unchanged.
+- **Install and enable** requires Git on PATH, Python 3.10+ with uv or venv and pip, internet access to GitHub and PyPI, and a writable home folder. Packwright clones the official v0.12.0 release into temporary storage, verifies its commit and installs it alongside comfy-cli 1.31.0 in an installation-specific folder under `~/.packwright/comfy-mcp/instances/`. A managed install from another ComfyUI workspace is not reused. It verifies the connection. The clone is temporary. ComfyUI’s Python packages and global MCP settings are unchanged.
 - Setup runs in the background. The recommendation card and Settings show the current step, elapsed time, how much installer output has arrived, and the time since the last output. Reloading Packwright resumes the progress display while ComfyUI stays running. Package installation can take up to an hour before its step times out.
-- **Skip** dismisses the recommendation for this browser and ComfyUI profile. Return to **Settings → Comfy MCP** to install later. Packwright automatically uses an existing installation unless MCP was disabled.
-- **Check install status** in the gear menu rereads this ComfyUI server’s executable paths and refreshes the recommendation. **Reinstall Comfy MCP** refreshes Packwright’s private environment in place; it does not modify an external installation found on PATH. A reinstall uses the same background progress display and then tests the connection. If the package step fails, retry the reinstall to repair the private environment.
+- **Skip** dismisses the recommendation for this browser and ComfyUI profile. Return to **Settings → Comfy MCP** to install later. A detected external installation requires **Enable and test** before Packwright uses it.
+- **Check install status** in the gear menu rereads the executable paths and asks comfy-cli which workspace it resolves under Packwright’s launch settings. If it points elsewhere, Packwright reports that path and offers **Install for this instance**. It also offers an instance install when it finds the older shared Packwright environment. **Reinstall Comfy MCP** refreshes this instance’s private environment in place; it does not modify an external installation found on PATH. A reinstall uses the same background progress display and then tests the connection. If the package step fails, retry the reinstall to repair the private environment.
 - If setup fails, verify the prerequisites and retry in Settings. Restart ComfyUI after installing manually or changing PATH.
 
 ### Manual Comfy MCP installation
@@ -91,34 +91,34 @@ Comfy's [quickstart](https://github.com/Comfy-Org/comfy-mcp#quickstart) installs
 For a separate environment in your home folder, the following commands use the versions currently installed by Packwright. Run them in PowerShell on Windows.
 
 ```powershell
-python -m venv "$HOME/.packwright/comfy-mcp/venv"
-& "$HOME/.packwright/comfy-mcp/venv/Scripts/python.exe" -m pip install "comfy-mcp==0.12.0" "comfy-cli==1.31.0"
-& "$HOME/.packwright/comfy-mcp/venv/Scripts/comfy-mcp.exe" --version
-& "$HOME/.packwright/comfy-mcp/venv/Scripts/comfy.exe" --version
+python -m venv "$HOME/.packwright/comfy-mcp-manual/venv"
+& "$HOME/.packwright/comfy-mcp-manual/venv/Scripts/python.exe" -m pip install "comfy-mcp==0.12.0" "comfy-cli==1.31.0"
+& "$HOME/.packwright/comfy-mcp-manual/venv/Scripts/comfy-mcp.exe" --version
+& "$HOME/.packwright/comfy-mcp-manual/venv/Scripts/comfy.exe" --version
 ```
 
 On Linux or macOS, use a terminal.
 
 ```sh
-python3 -m venv "$HOME/.packwright/comfy-mcp/venv"
-"$HOME/.packwright/comfy-mcp/venv/bin/python" -m pip install "comfy-mcp==0.12.0" "comfy-cli==1.31.0"
-"$HOME/.packwright/comfy-mcp/venv/bin/comfy-mcp" --version
-"$HOME/.packwright/comfy-mcp/venv/bin/comfy" --version
+python3 -m venv "$HOME/.packwright/comfy-mcp-manual/venv"
+"$HOME/.packwright/comfy-mcp-manual/venv/bin/python" -m pip install "comfy-mcp==0.12.0" "comfy-cli==1.31.0"
+"$HOME/.packwright/comfy-mcp-manual/venv/bin/comfy-mcp" --version
+"$HOME/.packwright/comfy-mcp-manual/venv/bin/comfy" --version
 ```
 
-Restart ComfyUI and open Packwright. That location is detected without activating the environment or changing PATH. For another existing environment, make `comfy-mcp` available on the PATH inherited by ComfyUI and provide `comfy` beside it, on PATH or through `COMFY_BIN`. Settings provides **Test connection**, or **Enable and test** if disabled.
+Make `comfy-mcp` available on the PATH inherited by ComfyUI and provide `comfy` beside it, on PATH or through `COMFY_BIN`. Restart ComfyUI and open Packwright. Settings provides **Enable and test** for the detected installation.
 
 A successful version check confirms installation. Testing the connection verifies that Packwright can start the server. A bare `comfy-mcp` command waits for MCP messages on standard input and can appear idle. Packwright starts it as needed.
 
 ### Using Comfy MCP
 
-**Full access is the default when Comfy MCP is available.** Ask in ordinary language, for example “Validate the active workflow, run it and find the output.” The chat model chooses tools from the installed server. The footer shows the current mode. Change it under **Settings → Comfy MCP**. The choice is saved per browser and ComfyUI profile.
+**Full access is the default mode after you enable Comfy MCP.** Ask in ordinary language, for example “Validate the active workflow, run it and find the output.” The chat model chooses tools from the installed server. The footer shows the current mode. Change it under **Settings → Comfy MCP**. The choice is saved per browser and ComfyUI profile.
 
 - **Full** exposes all advertised tools and arguments, including tools added in later server versions. Use ComfyUI MCP with full access through Packwright, as you would through another agent. This can share local data, run jobs, change files, install software, restart ComfyUI or spend credits. Use a trusted provider and workflows. The server, provider and account still enforce their own permissions. **Stop further MCP calls** ends the sequence. Submitted jobs can continue.
 - **Disable Comfy MCP** leaves direct canvas integration available. Profiles with a saved off setting can reconnect with **Enable and test**.
 - **Review** shows the tool name and arguments for your approval before execution.
 
-In Review mode choose **Approve once** or **Discard**. Approval expires after five minutes. Auto Apply cannot approve a card. Approval runs the snapshot captured for that call. Disk operations use the workspace resolved by comfy-cli. Verify its workspace before installation or download.
+In Review mode choose **Approve once** or **Discard**. Approval expires after five minutes. Auto Apply cannot approve a card. Approval runs the snapshot captured for that call. Packwright starts Comfy MCP from the running ComfyUI code directory so comfy-cli resolves that installation as its workspace. Check the `server_info` workspace before installation or download. Codex's read-only subprocess sandbox does not make the separate Comfy MCP workspace read-only.
 
 In Full mode Packwright connects to MCP and exposes the discovered tools to each provider. Codex, Claude, Antigravity, Gemini and OpenCode use the JSON bridge. Chat Completions providers receive the tools as functions. Packwright forwards tool results and leaves the MCP server’s startup instructions out of the provider prompt. The bridge is also available when an endpoint explicitly rejects tool support. Each additional provider turn can add cost. Restarting the host can disconnect Packwright before it receives the result.
 

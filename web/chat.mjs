@@ -51,12 +51,12 @@ let last;
 const openProposalDetails = new Map();
 $("mcpMode").onchange = (event) => post("mcp", event.target.value);
 $("mcpStop").onclick = () => post("mcp", "stop");
-$("mcpAccept").onclick = () => post("mcp", "install");
+$("mcpAccept").onclick = () => post("mcp", last.mcp.installAction || "install");
 $("mcpSkip").onclick = () => post("mcp", "dismiss");
 $("mcpDisable").onclick = () => post("mcp", "disable");
 $("mcpCheck").onclick = () => post("mcp", "check");
 $("mcpReinstall").onclick = () => post("mcp", "reinstall");
-$("mcpSetup").onclick = () => post("mcp", last.mcp.installed ? "test" : "install");
+$("mcpSetup").onclick = () => post("mcp", last.mcp.installed ? "test" : last.mcp.installAction || "install");
 function showMcp(mcp) {
   $("mcpOffer").hidden = !mcp || mcp.installed || mcp.dismissed;
   if (!mcp) {
@@ -70,10 +70,13 @@ function showMcp(mcp) {
   $("mcpPolicy").textContent = mcp.mode === "full"
     ? "Use ComfyUI MCP with full access through Packwright: Preview Edition, as you would through another agent. This can share local data, run jobs, change files, install software, restart ComfyUI or spend credits."
     : "Review each MCP tool call before it runs.";
-  $("mcpSetup").textContent = !mcp.installed ? "Install and enable"
+  $("mcpAccept").textContent = mcp.otherInstall ? "Install for this instance" : "Install and enable";
+  $("mcpSetup").textContent = !mcp.installed ? mcp.installAction === "install-local" || mcp.otherInstall
+    ? "Install for this instance" : "Install and enable"
     : mcp.enabled ? "Test connection" : "Enable and test";
+  $("mcpReinstall").textContent = mcp.source === "External" ? "Install for this instance" : "Reinstall Comfy MCP";
   $("mcpDisable").hidden = !mcp.enabled;
-  $("mcpReinstall").hidden = !mcp.installed;
+  $("mcpReinstall").hidden = !mcp.installed || mcp.source === "Packwright";
   $("mcpDetails").hidden = mcp.installed;
   for (const id of ["mcpSetup", "mcpAccept", "mcpSkip", "mcpDisable", "mcpCheck", "mcpReinstall"])
     $(id).disabled = !!mcp.pending;

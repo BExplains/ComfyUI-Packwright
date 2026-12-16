@@ -43,7 +43,27 @@ function installProgress(status) {
     : "waiting for installer output";
   return status.step + " · " + status.elapsed + "s elapsed · " + output;
 }
-async function watchMcpInstall() {
+function applyMcpStatus(status) {
+  mcp.source = status.source;
+  mcp.target = status.target;
+  mcp.workspace = status.workspace;
+  mcp.otherInstall = status.other_install;
+  mcp.installAction = status.installed ? "install-local" : "install";
+  mcp.installed = !!status.installed && status.target_matches === true &&
+    !status.other_install && status.state !== "running";
+  mcp.enabled = mcp.installed && !mcp.disabled;
+}
+function mcpStatusMessage(status) {
+  if (status.installed && !status.target_matches)
+    return "Detected Comfy MCP targets " + (status.target || "an unknown workspace") +
+      ". Current install: " + status.workspace + ". Install for this instance.";
+  if (status.other_install)
+    return "Found an older shared Packwright MCP install. Install for this ComfyUI instance.";
+  return status.installed ? "Installed · " + (status.source || "Comfy MCP") +
+    " · Targets current install: " + status.workspace +
+    (mcp.disabled ? " · Disabled" : "") : "Comfy MCP executables were not found.";
+}
+async function watchMcpInstall(enableAfter = false) {
   mcp.pending = true;
   mcp.enabled = false;
   try {
@@ -56,14 +76,20 @@ async function watchMcpInstall() {
         continue;
       }
       if (status.state === "failed") throw Error(status.error || "Comfy MCP installation failed.");
-      if (!status.installed) throw Error("Comfy MCP installation stopped. Check the ComfyUI log.");
-      mcp.message = "Installation finished. Testing Comfy MCP connection…";
-      broadcast();
-      const result = await profileRequest("mcp", { action: "test", mode: mcp.mode });
-      mcp.installed = mcp.enabled = result.installed;
-      mcp.source = status.source;
-      mcp.disabled = false;
-      mcp.message = result.count ? "Connected · " + result.count + " tools available" : "Connected to this ComfyUI server.";
+      applyMcpStatus(status);
+      if (!mcp.installed) throw Error(mcpStatusMessage(status));
+      if (enableAfter) {
+        mcp.message = "Installation finished. Testing Comfy MCP connection…";
+        broadcast();
+        const result = await profileRequest("mcp", { action: "test", mode: mcp.mode });
+        mcp.enabled = result.installed;
+        mcp.disabled = !mcp.enabled;
+        mcp.message = result.count ? "Connected · " + result.count + " tools available" : "Connected to this ComfyUI server.";
+      } else {
+        mcp.enabled = false;
+        mcp.disabled = true;
+        mcp.message = "Installed · Disabled";
+      }
       break;
     }
   } catch (ex) {
@@ -88,17 +114,18 @@ async function initialize() {
   connections = prefs.connections || {};
   mcp.dismissed = prefs.mcpDismissed === true;
   mcp.mode = prefs.mcpMode === "review" ? "review" : "full";
-  mcp.disabled = prefs.mcpDisabled ?? (prefs.mcpEnabled === false);
+  mcp.consent = prefs.mcpConsent === true;
+  mcp.disabled = !mcp.consent || prefs.mcpDisabled === true;
   try {
     const status = await profileRequest("mcp", { action: "status" });
-    mcp.installed = status.installed && status.state !== "running";
-    mcp.enabled = status.installed && status.state !== "running" && !mcp.disabled;
-    mcp.source = status.source;
+    applyMcpStatus(status);
     if (status.state === "running") {
       mcp.message = installProgress(status);
-      void watchMcpInstall();
+      void watchMcpInstall(mcp.consent);
     } else if (status.state === "failed") {
       mcp.message = status.error;
+    } else {
+      mcp.message = mcpStatusMessage(status);
     }
   } catch (ex) {
     mcp.message = ex.message;
@@ -112,7 +139,8 @@ async function initialize() {
 function persist() {
   try {
     localStorage.setItem(storageKey, JSON.stringify({
-      mcpDisabled: mcp.disabled, mcpMode: mcp.mode, mcpDismissed: mcp.dismissed,
+      mcpDisabled: mcp.disabled, mcpConsent: mcp.consent,
+      mcpMode: mcp.mode, mcpDismissed: mcp.dismissed,
       autoApply, active: current.id, project: current.project,
       provider: current.provider, connections,
     }));
@@ -384,29 +412,25 @@ async function handleAction(data, send, reply) {
       broadcast();
       try {
         const status = await profileRequest("mcp", { action: "status" });
-        mcp.installed = status.installed && status.state !== "running";
-        mcp.enabled = mcp.installed && !mcp.disabled;
-        mcp.source = status.source;
+        applyMcpStatus(status);
         if (status.state === "running") {
           mcp.message = installProgress(status);
-          await watchMcpInstall();
+          await watchMcpInstall(mcp.consent);
         } else {
-          mcp.message = status.state === "failed" ? status.error
-            : status.installed ? "Installed · " + (status.source || "Comfy MCP") +
-              (mcp.disabled ? " · Disabled" : "")
-            : "Comfy MCP executables were not found.";
+          mcp.message = status.state === "failed" ? status.error : mcpStatusMessage(status);
         }
       } catch (ex) {
         mcp.message = ex.message;
       } finally {
         mcp.pending = false;
       }
-    } else if (v === "install" || v === "reinstall" || v === "test") {
+    } else if (v === "install" || v === "install-local" || v === "reinstall" || v === "test") {
+      mcp.consent = true;
       mcp.pending = true;
       mcp.message = v === "reinstall" ? "Reinstalling Comfy MCP…"
-        : v === "install" ? "Installing and testing Comfy MCP…" : "Checking Comfy MCP…";
+        : v === "install" || v === "install-local" ? "Installing and testing Comfy MCP…" : "Checking Comfy MCP…";
       broadcast();
-      if (v === "install" || v === "reinstall") {
+      if (v === "install" || v === "install-local" || v === "reinstall") {
         try {
           await profileRequest("mcp", { action: v });
         } catch (ex) {
@@ -418,7 +442,7 @@ async function handleAction(data, send, reply) {
             return;
           }
         }
-        await watchMcpInstall();
+        await watchMcpInstall(true);
       } else {
         try {
           const result = await profileRequest("mcp", { action: "test", mode: mcp.mode });

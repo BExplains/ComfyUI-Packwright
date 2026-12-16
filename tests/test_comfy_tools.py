@@ -1,14 +1,61 @@
 from pathlib import Path
+import json
 import sys
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import comfy_tools as tools
 
 
 class ComfyToolsTests(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        root = Path(workspace.name)
+        (root / "main.py").write_text("")
+        (root / "folder_paths.py").write_text("")
+        module = SimpleNamespace(__file__=str(root / "folder_paths.py"))
+        modules = patch.dict(sys.modules, {"folder_paths": module})
+        modules.start()
+        self.addCleanup(modules.stop)
+
+    def test_managed_mcp_is_scoped_to_comfyui_workspace(self):
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            with patch.object(tools, "workspace_root", return_value=Path(first)):
+                first_home = tools.managed_home()
+            with patch.object(tools, "workspace_root", return_value=Path(second)):
+                second_home = tools.managed_home()
+            self.assertNotEqual(first_home, second_home)
+
+    def test_legacy_shared_venv_is_not_detected_for_this_instance(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(tools, "HOME", Path(directory)):
+            old_bin = Path(directory) / "venv" / tools.BIN
+            old_bin.mkdir(parents=True)
+            for name in ("comfy-mcp", "comfy"):
+                (old_bin / (name + (".exe" if sys.platform == "win32" else ""))).write_text("")
+            self.assertIsNone(tools.private_binaries())
+
+    def test_workspace_root_comes_from_running_comfyui(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "main.py").write_text("")
+            (root / "folder_paths.py").write_text("")
+            with patch.dict(sys.modules, {"folder_paths": SimpleNamespace(__file__=str(root / "folder_paths.py"))}):
+                self.assertEqual(tools.workspace_root(), root)
+
+    def test_mcp_process_anchors_comfy_cli_to_running_workspace(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(tools, "workspace_root", return_value=Path(directory)), \
+                patch.object(tools, "binaries", return_value=("comfy-mcp", "comfy")), \
+                patch.object(tools.subprocess, "Popen", side_effect=OSError("stopped")) as process:
+            with self.assertRaisesRegex(OSError, "stopped"):
+                tools.invoke("http://127.0.0.1:8188", None, {})
+            self.assertEqual(process.call_args.kwargs["cwd"], Path(directory))
+            self.assertEqual(process.call_args.kwargs["env"]["COMFY_PROJECT"], directory)
+
     def test_native_process_reports_json_lines_before_completion(self):
         seen, first = [], threading.Event()
         result = []
@@ -117,11 +164,33 @@ class ComfyToolsTests(unittest.TestCase):
 
     def test_status_identifies_managed_and_external_installs(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(tools, "HOME", Path(folder)):
-            private = Path(folder) / "venv" / tools.BIN / "comfy-mcp.exe"
+            private = tools.managed_home() / "venv" / tools.BIN / "comfy-mcp.exe"
             with patch.object(tools, "binaries", return_value=(str(private), "comfy.exe")):
                 self.assertEqual(tools.install_status()["source"], "Packwright")
             with patch.object(tools, "binaries", return_value=("C:/other/comfy-mcp.exe", "comfy.exe")):
                 self.assertEqual(tools.install_status()["source"], "External")
+
+    def test_status_reports_target_mismatch_and_older_shared_install(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(tools, "HOME", Path(folder)):
+            old_bin = Path(folder) / "venv" / tools.BIN
+            old_bin.mkdir(parents=True)
+            for name in ("comfy-mcp", "comfy"):
+                (old_bin / (name + (".exe" if sys.platform == "win32" else ""))).write_text("")
+            with patch.object(tools, "binaries", return_value=("external", "cli")), \
+                    patch.object(tools, "target_status", return_value={"target": "C:/old/ComfyUI", "target_matches": False}):
+                status = tools.install_status()
+            self.assertTrue(status["other_install"])
+            self.assertFalse(status["target_matches"])
+            self.assertEqual(status["target"], "C:/old/ComfyUI")
+
+    def test_target_probe_uses_runtime_workspace(self):
+        root = tools.workspace_root()
+        report = {"data": {"workspace": {"path": str(root)}}}
+        result = SimpleNamespace(returncode=0, stdout=json.dumps(report).encode())
+        with patch.object(tools.subprocess, "run", return_value=result) as run:
+            self.assertTrue(tools.target_status(("server", "cli"))["target_matches"])
+        self.assertEqual(run.call_args.kwargs["cwd"], root)
+        self.assertEqual(run.call_args.kwargs["env"]["COMFY_PROJECT"], str(root))
 
     def test_no_tools_is_optional_and_does_not_run_installer(self):
         with patch.object(tools.shutil, "which", return_value=None), patch.object(tools, "run") as run:
@@ -143,4 +212,4 @@ class ComfyToolsTests(unittest.TestCase):
                 tools.install()
             self.assertIn(tools.REPO, run.call_args_list[0].args[0])
             self.assertEqual(run.call_count, 2)
-            self.assertEqual(list(Path(folder).iterdir()), [])
+            self.assertEqual(list(tools.managed_home().iterdir()), [])

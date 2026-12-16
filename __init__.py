@@ -660,12 +660,13 @@ async def mcp_setup(request):
             event.set()
         return web.json_response({"stopped": bool(event)})
     if action == "status":
-        return web.json_response(comfy_tools.install_status(), headers={"Cache-Control": "no-store"})
-    if action not in ("install", "reinstall", "test"):
+        status = await asyncio.to_thread(comfy_tools.install_status)
+        return web.json_response(status, headers={"Cache-Control": "no-store"})
+    if action not in ("install", "install-local", "reinstall", "test"):
         raise web.HTTPBadRequest(text="Unknown setup action.")
     try:
-        if action in ("install", "reinstall"):
-            return web.json_response(comfy_tools.start_install(force=action == "reinstall"),
+        if action in ("install", "install-local", "reinstall"):
+            return web.json_response(comfy_tools.start_install(force=action != "install"),
                                      headers={"Cache-Control": "no-store"})
         origin = request.headers["Origin"]
         catalog = await asyncio.to_thread(comfy_tools.discover, origin)
