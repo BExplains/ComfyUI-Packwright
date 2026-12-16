@@ -2,10 +2,7 @@
   display: inline-block;
   width: 1.5rem;
   height: 1.5rem;
-  background: center / contain no-repeat url("./assets/packwright-mark-black.svg");
-}
-
-.dark-theme .packwright-sidebar-icon,
-:root:has(.dark-theme) .packwright-sidebar-icon {
-  background-image: url("./assets/packwright-mark-white.svg");
+  background-color: currentColor;
+  -webkit-mask: center / contain no-repeat url("./assets/packwright-mark-black.svg");
+  mask: center / contain no-repeat url("./assets/packwright-mark-black.svg");
 }
